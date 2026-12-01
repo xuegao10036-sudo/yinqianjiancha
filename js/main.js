@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261126-3";
+  var JS_BUILD = "20261201-10";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.18";
+  var JSX_BUILD = "12.28";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -73,8 +73,6 @@
   function evalScript(script, cb) {
     // v11.39: 桥调用兜底 —— 宿主未就绪 / 引擎崩溃时原实现直接抛, 没人接
     //   ⇒ 回调永不触发 ⇒ scanBusy / actionBusy 永久为真, 面板只能重开。
-    //   现在统一转成回调: 把 parseResult 认识的失败串交回去, 调用方已有的
-    //   "没数据就 showError" 分支会自然接住。
     try { window.__adobe_cep__.evalScript(script, cb); }
     catch (e) { try { cb("EvalScript error."); } catch (e2) {} }
   }
@@ -93,9 +91,6 @@
 
   // v8.7: 结果缓存 —— 扩展路径在会话内不变, 而原实现每次 execJsx 都要白跑一遍
   //   getSystemPath + decodeURI + replace; 快路径(jsxReady)上算完即丢。
-  //   (原注: 面板获得焦点的 pfDocKey 探针会反复付这笔开销 —— v11.33 起自动扫描已移除,
-  //    但热路径仍然只有那一次替换, 缓存照样留着。)
-  //   首次读不到(getSystemPath 抛异常 => extPath 为空串)时**不写缓存**, 留给下次重试。
   var jsxPathCache = "";
   function jsxFilePath() {
     if (jsxPathCache) return jsxPathCache;
@@ -108,20 +103,9 @@
 
   // v3.1: 已确认引擎内 JSX 版本正确时,跳过 $.evalFile 直接调用函数,
   // 省掉每次检查都重新读取并解析 28KB 脚本的开销。
-  // 两种情况会自动退回"带重载"的调用: ① AI 重启后引擎被清空
-  // ② 部署了新版 jsx(PF_BUILD 变了)—— 所以改完 JSX 仍无需重启 AI。
   var jsxReady = false;
   // v10.36(审查 v10.35 #5): execJsx 的"重发"分流 —— 只读函数可安全重发, 写动作不可。
-  //   原实现在 jsxReady 为真但返回值 build 不符时, 一律用 withLoad **重发同一条 call**。
-  //   对只读探针(runPreflight)无副作用; 但对写动作(pfOutlineAll/pfEmbedAll/pfClearOverprint/
-  //   pfDeleteHidden/pfClear*Swatches/…) —— 首次 call 可能**已在宿主执行成功、只是返回值解析
-  //   失败**(超时截断/跨桥异常), 重发即**二次执行破坏性动作**(重复转曲/重复删除)。
-  //   分流后: 只读照旧重发; 写动作不重发, 置 jsxReady=false(下次调用会带 evalFile 重新加载),
-  //   本次结果仍交回调 ⇒ 调用方按失败处理, 用户再点一次即可。
   //   ⚠ 宁可让用户多试点一次, 也不能让宿主重复执行不可逆动作。
-  //   注: 正常使用几乎遇不到 —— 只读探针(runPreflight / pfDocKey)走的是重发分支, 会把
-  //   jsxReady 刷成新版; 只有"面板开着时热替换 jsx 且用户直接点写动作"才会走这条路径。
-  //   (v11.33 起面板打开不再自动 run(), 首次刷 jsxReady 要等用户按「开始检查」。)
   var READONLY_FNS = ["runPreflight", "pfDocKey", "pfLinkScope", "pfThDefaults"];
   function execJsx(call, cb, isReadOnly) {
     if (isReadOnly === undefined) {
@@ -174,8 +158,6 @@
   }
 
   // ② (v11.82 已删) truncName —— 按字符数硬截断的旧实现。
-  //   三个调用点(字体名 34 / 链接图文件名 40 / 低清图名 34)全部改由 CSS `.trunc`
-  //   按**像素宽**省略: 面板可以拉得很宽, 那时字符数上限就成了"明明放得下也不给看"。
   //   ⚠ 别再把它加回来 —— 一条 `grep truncName js/main.js` 应当只命中这几行注释。
 
   // ---------- 状态徽标 ----------
@@ -185,21 +167,20 @@
   }
 
   // 缺失字体列表(带橙色三角感叹号)
-  function renderMissingFonts(arr) {
+  // v12.20(雪糕): 第 2 参 locHtml —— 字体卡的定位按钮。全转曲但缺字体时, 卡上唯一
+  //   还能定位的就是这批缺字体的文本框, 按钮落在「缺失字体 N 个」这一行末尾。
+  function renderMissingFonts(arr, locHtml) {
     var items = arr.map(function (n) {
       // v9.0: 清单每行都是缺失项, 行首 ⚠ 属冗余, 按雪糕要求去掉(卡④ 缺失链接那处保留)
       return "<li>" + esc(n) + "</li>";
     }).join("");
     // v5.17: 按用户要求去掉括号说明与"检测方式"灰字,只留名单
-    // v11.62(雪糕): 标题尾冒号去掉 —— "缺失字体 2 个:" -> "缺失字体 2 个"。
-    //   口径: 卡片正文里所有"标签/小节/计数行"一律不带尾冒号, 列表靠缩进与圆点分隔。
-    //   提示条(.error/.notice)与确认弹窗里的冒号**不动** —— 那是句子的中文标点,
-    //   不是"标签分隔符", 去掉会读成病句。
     // v11.82: 标题行必须带 .pf-exp-head（= flex），否则展开箭头的 margin-left:auto 失效,
     //   列表超过 cap 行时箭头会紧贴在「个」字后面而不是靠右。
     //   ⚠ 整句包一层 <span>: .pf-exp-head 带 gap:8px, 裸文本会被 flex 拆成匿名 flex item,
     //     "缺失字体" / 数字 / "个" 之间各插 8px 间隙, 字句被拉开。包成**一个** item 就没事。
-    return '<div class="pf-exp-head"><span>缺失字体 <b class="bad-t">' + arr.length + "</b> 个</span></div>" +
+    return '<div class="pf-exp-head"><span>缺失字体 <b class="bad-t">' + arr.length + "</b> 个</span>" +
+      (locHtml || "") + "</div>" +
       '<ul class="list">' + items + "</ul>";
   }
 
@@ -208,61 +189,29 @@
   // chipLevel: 徽标自身的配色级别(可省略,默认沿用卡片级别)
   // v4.3: 卡 1 的"CMYK/RGB"徽标配色必须只跟色彩模式状态走,不能继承卡片级别
   //       ——否则出血不足(黄)会把 CMYK 徽标染黄,看起来像"色彩模式有问题"
-  // v5.0: 新增 extraChip(可选)— 卡片右上角可并列第二个徽标(如卡1出血不足)
-  // v10.39: 删掉第 7 参 headExtra —— 自 v10.29 叠印卡页签摘除后已**无任何调用点**传值,
-  //   `(headExtra || '')` 恒为空串(逐字节等价)。历史上是 v10.14 给叠印卡 seg 用的。
-  function card(title, level, chipText, bodyHtml, chipLevel, extraChip, loc, tip) {
+  function card(title, level, chipText, bodyHtml, chipLevel, extraChip, tip) {
     // v11.42: 定位按钮从徽标**右侧**挪到**左侧**（雪糕要求）。放在 chip 之前即可 ——
     //   .chips 是 inline-flex + gap:6px，顺序决定左右，几何仍受 21×21 约束、卡头恒 37px。
-    // v12.8: 第 8 参 tip —— 整卡悬停提示。只给"空态一句话"的卡用（卡⑨ 无专色时），
-    //   把原先挤在正文里的适用范围挪到悬停，空态才能和其余七卡一样只占一行。
+    //   ⚠ 第 7 参 loc 与 locateBtn() 一并删除 —— 别再往回加: 卡头放定位按钮时,
+    //     一颗按钮管整张卡, 和卡内分块统计对不上(卡④ 就是因此先撤的)。
     //   ⚠ 挂在**外层 .card** 而不是 .card-head: 卡头标题 span 的形态被测试逐字钉住，
     //     且空态卡片很矮，悬停整张卡才符合直觉。内层元素自带 title 时浏览器优先用它。
     return '<div class="card"' + (tip ? ' title="' + esc(tip) + '"' : "") +
       '><div class="card-head"><span>' + esc(title) + '</span>' +
       "<span class='chips'>" +
-      (loc ? locateBtn(loc) : "") +
       chip(chipLevel || level, chipText) + (extraChip ? extraChip : "") +
       '</span>' +
       '</div><div class="card-body">' + bodyHtml + "</div></div>";
   }
 
-  // v11.41: 卡头定位按钮 —— 选中该卡的全部问题对象。
-  //   ⚠ 第 7 参 loc 只在"该卡确实有命中"时由调用方传, 正常态不传:
-  //     一个点下去什么都选不中的按钮, 比没有按钮更糟。
-  //   ⚠ 图标用手绘 SVG 而不是字符: 准星类的符号在部分系统字体里缺失, 会变成豆腐块。
-  //   ⚠ main.js 正文禁全角括号 —— title 文案里的括注也用半角。
-  //   v11.42: 图标从**描边准星**换成**面形准星**（Material gps_fixed 原 path），
-  //     与设置齿轮同一套视觉语言（24×24 viewBox + fill="currentColor"）。
-  //     尺寸 11 -> 12: 面形在 11px 下四个刻度的缝隙会糊成一团。
-  //   v11.44: 依雪糕要求换成实心指向箭头（他给的 path）。
-  //     ⚠ viewBox 从 0 0 1024 1024 裁到 190 58 644 907 —— 原 path 只占画布中间
-  //       x 195~829 / y 63~960 这一条竖带, 直接按 1024 渲染的话 12px 里图形只有
-  //       7.4×10.5 且整体偏左。裁到边界后是 8.5×12, 形状本身一个点没动。
-  //     ⚠ 颜色仍走 currentColor（#9c9c9c / hover #ffffff），与之前一致。
-  //   v11.55: 雪糕 "选择的箭头和鼠标放上去的底部圆形不是左右居中的"。
-  //     根因: 裁到**包围盒**只保证几何居中, 不保证**视觉**居中 —— 这个箭头是
-  //       "左边一条竖边 + 右上一个尖"的多边形, 墨迹重心天然偏左。
-  //       实测(命中采样 0.5px 网格): 包围盒居中时墨迹形心 dx = -13.48%。
-  //     改法: viewBox 按**墨迹形心** (388.2, 530.1) 对称取 —— 宽 881.4 使
-  //       x 从 -52.5 到 828.9(中心 388.2), 高 932.6 使 y 从 63.8 到 996.4(中心 530.1)。
-  //       实测 dx = -0.12%。图形左边界仍是 195.1, 一个点没动, 只是横向留白重分配。
-  //     ⚠ 宽高比不等(0.945): 正方形 15×15 里 preserveAspectRatio 取 xMidYMid meet,
-  //       按高缩放后横向居中, 不额外偏移。
-  //   v11.65(雪糕): "选择的那个箭头图标大点吧" —— 12 -> 15。盒子仍 21×21(卡头 37px
-  //     零位移: 卡头高由徽标 21 决定, svg 只在盒内居中), 15 < 21 不会顶出按钮。
-  function locateBtn(n) {
-    return '<button class="card-locate" data-locate="' + n + '"' +
-      ' title="选中该卡的全部问题对象 (锁定/隐藏的只提示位置，不改状态)">' +
-      '<svg viewBox="-52.5 63.8 881.4 932.6" width="15" height="15" aria-hidden="true">' +
-      '<path fill="currentColor" d="M828.9 697.6L643.3 512 195.1 63.8v896.4l262.5-262.6z"/>' +
-      '</svg></button>';
-  }
-
   // v7.0: 标题行 + 右侧样本截断提示(与标题同一行、右对齐、不带括号)
   // 不带"共 N"是因为总数已经在标题的计数里,避免同一行重复报数
-  function rowHead(leftHtml, hintText) {
-    return '<div class="row-head"><span class="row-t">' + leftHtml + "</span>" +
+  //   有按钮时给 .row-head 加 has-loc: .row-t 从 flex:1 收成 flex:0 1 auto,
+  //   否则按钮会被标题的 flex:1 顶到最右边、贴着"仅列出前 N 处"。
+  //   ⚠ .row-h 自带 margin-left:auto, 所以按钮紧跟文字、提示仍贴右 —— 与卡⑥ .ink-block 同款。
+  function rowHead(leftHtml, hintText, locHtml) {
+    return '<div class="row-head' + (locHtml ? " has-loc" : "") + '"><span class="row-t">' + leftHtml + "</span>" +
+      (locHtml || "") +
       (hintText ? '<span class="row-h">' + esc(hintText) + "</span>" : "") + "</div>";
   }
 
@@ -272,30 +221,17 @@
   //   色板是第 **9** 个位置参数(第 8 位已被阈值串占用, 见 swArg)。泛化出 CARD_N, 别再散落硬编码 7。
   //   ⚠ 色板卡**默认不勾**(雪糕点名) —— 老用户 7 位存档不匹配正则 ⇒ 保持默认,
   //     恰好 = 前七张开 + 色板关, 无需迁移。
-  // v11.15: 新增第⑨卡「空文本」(雪糕: 套用 AI 自带的 对象-路径-清理-空文本路径)。
   //   ⚠ 显示位置排在叠印之后、色板之前 —— 由 CARD_ORDER 决定; v11.63 合并后它的卡号从 8 变 7。
-  //   开关走第 **10** 个位置参数(见 txArg), 绝不并进 c8 阈值串。
-  // v11.63(雪糕选 C): 「图片嵌入」+「图片分辨率」合并成一张「图片」卡 ⇒ 九卡变八卡。
   //   ⚠ 合并**只发生在渲染层**: jsx 仍然分别回 d.images / d.resolution 两份数据,
   //     而 ckArgs() 把 c4(im) 与 c5(rs) 传成同一个开关 —— 所以 preflight.jsx 一行都不用改,
   //     CK.im / CK.rs 内部各自的门控全部原样保留(只是同开同关)。
   //   ⚠ 卡号变了 ⇒ 两处 localStorage 存档都要迁移, 且**换新的键名**(pf_cards2 / pf_order2):
   //     新旧格式都是 8 位, 同键无法区分, 直接读会被旧档按错位解释。
-  //   卡名同时统一成"只写管什么、不写做什么"(雪糕 2026-10-29):
-  //     画板 · 出血 · 色彩 → 画板; 隐藏图层 · 对象 → 隐藏; 字体 · 转曲 → 字体;
-  //     油墨 · 描边粗细 → 油墨。顺带解决卡③ 标题被三颗徽标挤成省略号的问题(需 71px 只给 46px)。
-  //   v11.64(雪糕): 「油墨」改回带后缀 —— 「油墨 · 描边」。理由: 这张卡同时管
-  //     油墨总量(>300 / 220~300)、色版<5%、描边<0.1mm 三类, 光写"油墨"看不出还管描边。
-  //     后缀只留"描边"二字(不是原来的"描边粗细"), 长度 6 字 ≈ 84px, 卡头放得下。
-  // v11.87: 新增第⑨卡「专色描边」(手工陷印, zhiban v0.9.2 移植) ⇒ 八卡变九卡。
   //   ⚠ 它的扫描开关走 runPreflight 第 **11** 个位置参数(c11, 见 stArg) —— 前七位是
   //     c1..c7、第 8 位是阈值串、第 9/10 位已被色板/清理占用。新卡一律往后排。
   var CARD_N = 10;
   var CK_NAMES = ["画板", "隐藏", "字体", "图片", "油墨 · 描边", "叠印", "色板", "清理", "专色描边", "对照"];
   // v10.1: 卡片显示顺序(位置 -> 卡号)。拖动只改显示; 传给 jsx 的开关仍按固定卡序(ckArgs)
-  // v11.63: 清理(7)在色板(6)之前 —— 沿用 v11.15 起的排法(清理紧跟叠印/油墨之后)。
-  // v11.87: 专色描边(8)排在叠印(5)之后、清理(7)之前 —— 它也是"改文档"的动作卡, 与叠印同族。
-  // v12.1(雪糕): 默认顺序改成**按卡号 ①~⑩ 顺序排**, 与 README 的编号列一一对应。
   //   ⚠ 注意 CK_NAMES 里 index 6 = 色板、index 7 = 清理(两张卡的编号与数组下标相反),
   //     而 README / 面板语义上 ⑦ 是清理、⑧ 是色板 ⇒ 这里必须写成 7 在 6 之前,
   //     面板上看到的才是 ①②③④⑤⑥⑦清理⑧色板⑨专色⑩对照。
@@ -303,8 +239,6 @@
   var CARD_ORDER_DEF = [0, 1, 2, 3, 4, 5, 7, 6, 8, 9];
   var CARD_ORDER = CARD_ORDER_DEF.slice();
   // v12.1(雪糕): 默认关闭的是 ⑧色板 / ⑨专色描边 / ⑩对照 三张 —— 其余七张默认开。
-  //   色板: v10.13 起就默认关(要登记全文档颜色引用, 最贵);
-  //   专色描边 / 对照: v11.87 / v11.90 曾默认开, 本轮按雪糕要求改为关。
   //   ⚠ 下标: 6 = 色板(⑧) / 8 = 专色描边(⑨) / 9 = 对照(⑩)。
   var CARD_CK = [true, true, true, true, true, true, false, true, false, false];
   // v11.94(审查): 叠印卡的卡号 —— 设置弹层里「叠印版本」滑块要挂在**这张卡那一行**的末尾。
@@ -313,7 +247,6 @@
   //     用户找不到切换入口(2026-11-19 全量核查时发现)。抽成常量后只有这一处需要跟着卡号走。
   var CARD_OVP = 5;
   // v11.16: 卡⑨「清理」卡内的三个勾选项(游离点 / 未上色对象 / 空文本路径)。
-  //   与卡片开关是两回事: 卡片开关决定"扫不扫这张卡", 这三个决定"一键清理时清哪几类"。
   //   ⚠ 常量提到这里(v10.33 第 11 条同款理由): 若留在 onCleanup 上方, IIFE 早期(赋值前)
   //     就有调用方读它 —— 那时读到的是 undefined。
   var CLEAN_CK = { stray: true, unpainted: true, text: true };
@@ -367,13 +300,7 @@
     if (ckSaved !== null && /^[01]*$/.test(ckSaved) && ckSaved.length > 0 && ckSaved.length < CARD_N) {
       // v11.87: 八卡时代的存档(8 位) → 九卡。新卡「专色描边」按**出厂默认(开)**补位,
       //   老用户的既有勾选一位不动。补完写回, 之后就是正常 9 位。
-      // v11.90: 同一段通用逻辑继续用在 九卡(9 位) → 十卡, 补的是「对照」(默认开)。
       //   ⚠ 这里必须继续"末位补一位"而不重排: 老存档的位次=卡号, 一重排全部错位。
-      // v11.94(审查): 原来是 `length === CARD_N - 1` 的**单步**补位 —— 一次只补一位。
-      //   于是"v11.86(8 位) 直接升到 v11.90+(10 位)"这种跨版本跳跃会两位都补不上,
-      //   整条存档被静默丢弃 ⇒ 卡片开关全部回到出厂值, 用户只会觉得"我勾的怎么没了"。
-      //   改成 while 逐位补齐: 补到第几位就用 CARD_CK 在该位的出厂默认值,
-      //   位次语义与单步版完全一致(补出来的位置天然是"新增卡在末位")。
       while (ckSaved.length < CARD_N) {
         ckSaved += (CARD_CK[ckSaved.length] ? "1" : "0");
       }
@@ -388,11 +315,6 @@
   //   前端**不保存任何阈值默认值**: 默认由 jsx 的 pfThDefaults() 下发;
   //   用户改动只存"改动项"于 localStorage["pf_th"](竖线分隔, 与 jsx pfThApply 的 keys 同序),
   //   扫描时作为 runPreflight 的第 8 参传回 jsx; 生效值再由 res.th 回传供渲染显示。
-  //   ⇒ 以后调阈值只改 jsx 一处(PF_TH_DEF), 面板判定与文案自动跟随。
-  // v10.2: 去掉「其中重度」(tinyBad) —— 字号只留一条判定(<tiny 直接标红)。
-  // v11.5: 线序末尾追加 "light"(色版极浅阈值) —— 原先它只在 jsx 的 PF_TH_DEF 里、不可调。
-  //   追加在**末位**是老数据的兼容前提: 旧 pf_th(6 项) 前六位含义不变, 第 7 位缺项 ⇒ 回落默认。
-  // v12.14: 末尾追加 "rbSum"(四色黑判断线) —— 与 jsx 的 PF_TH_KEYS 同序, 线序前缀升 "v3"。
   var TH_KEYS = ["bleed", "reso", "thin", "tiny", "inkOk", "inkWarn", "light", "rbSum"];
   var TH_KEYS_V2 = ["bleed", "reso", "thin", "tiny", "inkOk", "inkWarn", "light"];
   // ⚠ 老用户 localStorage 里的 pf_th 是 v10.1 的 7 项格式(含 tinyBad)。
@@ -404,14 +326,7 @@
   var PF_TH = null;     // 显示用生效值 = 默认 ⊕ 改动; 扫描后由 res.th 校准
 
   // 设置弹层里的阈值输入(顺序即界面顺序; step 只影响上下箭头粒度)
-  // v11.5(雪糕): 顺序改成**与卡片/块的出现顺序一致**, 并补上原先缺的「色版低于」——
-  //   卡①出血 → 卡③极小字号 → 卡⑤分辨率 → 卡⑥油墨(总量偏重/超标 → 色版 → 描边)。
   //   ⚠ 这里只管**界面顺序**; 传给 jsx 的线序另由 TH_KEYS 决定(light 必须留在末位), 两者不必同序。
-  // v11.22: 每项自带 min —— 原先输入框写死 min="1"(v10.46 从 0 改上来),
-  //   但 thin(描边细于)默认 0.1、step 0.05, 值落在 min 下面 ⇒ 输入框处于 invalid 状态,
-  //   用 ↑↓ / 滚轮调值时会被浏览器**钳到 1**, 永远调不到 0.1~1 这一段(恰恰是印前最常用的区间)。
-  //   手输 0.1 仍能被 thParse 接受, 所以平时不易察觉, 一旦用滚轮就卡住。
-  //   ⇒ 按字段给下限: 毫米/百分比类放到 0.1 与 0.01, 计数/ppi/油墨类保持 1。
   //   ⚠ 填 0 仍会被 jsx 的 pfThApply 视为"回落默认"(填 0 = 静默用默认值), 想回默认请清空。
   var TH_FIELDS = [
     { k: "bleed",   label: "出血不足",       unit: "mm",  step: "0.5",  min: "0.1"  },
@@ -419,16 +334,6 @@
     { k: "reso",    label: "图片分辨率低于", unit: "ppi", step: "1",    min: "1"    },
     { k: "inkOk",   label: "油墨总量偏重",   unit: "",    step: "5",    min: "1"    },
     // v11.114(雪糕选 A): inkWarn 加 hint —— 只挂到行 label 的 title 上, **不占行高**。
-    //   设置面板窄的时候多一行小字会把 7 行撑高, 所以宁可用悬停。
-    //   要讲清的事: 这一项只管「报不报」, 四色黑转单黑另有一套固定口径, 不跟着这一项走。
-    //   雪糕原话: "现在外面是检测油墨大于 300, 转单黑是 320。怎么优化合适?" → 选 A:
-    //   **不改阈值**(300 是检测线、320 是能否安全一键转单黑的判断线, 两者职责不同),
-    //   只把区别写在文案里。
-    //   v12.12: 四色黑的判定简化为"C+M+Y+K 之和 >=N" —— 原来的"每通道 >=80%"已取消。
-    //   v12.14(雪糕选 C): N 提成可调项(下面那一行 rbSum), 默认由 320 抬到 330 ——
-    //     320 那一档恰好是 C100/M100/Y100/K20 这类三色富黑, 转单黑后由深灰黑变纯黑。
-    //   v12.15(雪糕): 行名改成与按钮**完全同名**「四色黑转单黑」—— 原来的「四色黑合计达」
-    //     只说清了判定口径, 看不出它就是那颗按钮的开关。设置行与按钮同名最省解释。
     { k: "inkWarn", label: "油墨总量超标",   unit: "",    step: "5",    min: "1",
       hint: "这一项只管「要不要报出来」——改它只影响卡⑥ 的「油墨总量>N」那一块。四色黑那条在下面单独一行，两条线各管各的、互不影响。" },
     { k: "rbSum",   label: "四色黑转单黑",   unit: "%",   step: "5",    min: "1",
@@ -476,7 +381,6 @@
   function stArg() { return CARD_CK[8] ? "1" : "0"; }
   // v11.87: 卡⑨ 的描边宽(mm) —— 面板直接填描边宽, 没有隐含的 2 倍换算
   //   (zhiban v0.8.1 就是按这个口径改的: "填 0.2 就是 0.2")。
-  //   外扩量 = 描边宽 / 2(描边居中), 这句话只出现在卡片提示里, 不参与计算。
   //   ⚠ 上限 10mm 与 jsx 的 pfSpotTrap 内部钳位一致, 两处都是保护, 不互相依赖。
   var TRAP_W = 0.2;
   try {
@@ -515,9 +419,6 @@
     }
   }
   // 渲染取阈值: 优先本次回传的生效值, 其次上次值; 都没有给 "?"(宁可见问号也不猜数字)
-  // v10.11: thRefresh 只回填 6 个可编辑键 —— 若在首次扫描前重建过 PF_TH,
-  //   light/cap/scan 三项会落空, thv 回退 TH_DEF 兜底(正常路径 render 开头
-  //   就会用 res.th 九键整体覆盖, 此兜底只影响扫描前的边缘路径)。
   function thv(k) {
     if (PF_TH && PF_TH[k] !== undefined && PF_TH[k] !== null) return PF_TH[k];
     if (TH_DEF && TH_DEF[k] !== undefined && TH_DEF[k] !== null) return TH_DEF[k];
@@ -529,16 +430,11 @@
   //     那些结构仍被 ink-align / sample-caps 的几何断言钉着, 改结构的收益不抵风险。
   //   ⚠ 带括号的独立灰字行 (仅列出前 3000 个) 是扫描配额警告, 数据根本没生成、
   //     展开也补不出来; 删掉会把不完整结果伪装成完整结果, 必须保留。
-  //   (v11.39 原实现会渲染「仅列出前 ? 处」, 那是 thv("cap") 拿不到默认值时的问题,
-  //    现在整句不再输出, 该问题自然消失。)
   function capHint(unit) {
     return "";
   }
 
   // 取"当前生效阈值": 已有默认值则直接算; 否则问 jsx 要一次默认值(只回默认, 不扫描文档)
-  // v11.6: force —— 强制重取一次默认值(即便 TH_DEF 已有值)。
-  //   由来: v11.5 及以前 TH_DEF 可能被"生效值"污染过, 而它只会写一次; 每次打开设置弹层
-  //   重取一遍 pfThDefaults(纯内存拷贝, 不扫文档、不重新解析脚本) 是最便宜的自愈路径。
   var thBusy = false, thQ = [], thTimer = null;
   function thEnsure(cb, force) {
     if (TH_DEF && !force) { thRefresh(); cb(); return; }
@@ -584,8 +480,6 @@
   }
   // v10.37: useDef —— 「重置默认」用它起稿(取 TH_DEF 而非生效值), 使阈值预览回到出厂默认;
   //   弹层常规打开时不传(用生效值)。起稿: 全量 TH_KEYS.length 项。
-  //   v11.21 更正: 原注释写"6 项", 实际 v11.5 起 TH_KEYS 是 **7 项**(末位是 light);
-  //   代码本身一直按 TH_KEYS.length 循环, 只有注释过期。
   function thDraftInit(useDef) {
     TH_DRAFT = {};
     TH_DIRTY = false;   // v11.6: 重新起稿 = 干净状态
@@ -600,9 +494,6 @@
   }
   function thDraftDiscard() { TH_DRAFT = null; }
   // v11.39: 阈值框是否正在被编辑 —— 用来判断"能不能重绘 DOM"。
-  //   起因: thEnsure 的默认值是**异步**回来的, 回调里 drawTh() 会重建 innerHTML;
-  //   而 TH_DIRTY 只在 onThChange(change 事件, 需失焦或回车)时置位 ⇒ 用户正在打字
-  //   的那一刻它仍是 false ⇒ 手输的值被整个抹掉、光标也没了。
   function thFocusedKey() {
     var ae = document.activeElement;
     if (!ae || !ae.id || ae.id.indexOf("th_") !== 0) return null;
@@ -660,7 +551,6 @@
       // v10.46: **跳过当前聚焦的输入框** —— onThChange 每次 change 都会
       //   全量重填, 对被聚焦框重赋值会把光标推到末尾( editing 中间位置时被打断),
       //   inkWarn 联动纠正甚至会把用户刚填的值顶掉(见 onThChange 注释)。
-      //   聚焦框的值由用户自己掌控, 失焦/下次进场时自然对齐草稿。
       if (el && el !== document.activeElement) {
         var v = thDraftV(k);
         el.value = (v === undefined) ? "" : v;
@@ -677,18 +567,9 @@
     //   null 的语义明确: 这一项没值了 ⇒ 回出厂默认(见 thDraftV / thDraftCommit)。
     if (!isNaN(v) && isFinite(v) && v > 0) TH_DRAFT[k] = v; else TH_DRAFT[k] = null;
     // v10.46: inkWarn 的纠正**不再写回用户正在编辑的那一项**。
-    //   旧实现纠正后无条件 fillDraftInputs() 全量重填: 用户在 inkWarn 框输入 3 想输
-    //   300, 第一次 change(按 Tab/回车确认值时)就被顶成 inkOk+1(默认 221), 且聚焦框
-    //   value 被重赋值、光标跳尾 —— "想改的数字根本填不进去"。
-    //   现在: 纠正照做(不变量不破), 但正在聚焦的框不重写(fillDraftInputs 已跳过),
-    //   用户继续把 300 输完; 若最终值仍 <= inkOk, 「确认」时 thDraftCommit 之前的
-    //   这一层会在 blur 后重填时体现(那时已不再是聚焦框)。
     var ov = thDraftV("inkOk"), wv = thDraftV("inkWarn");
     // v10.60: 纠正下限与 jsx pfThApply 完全对齐 —— 下限取**默认 inkWarn**
     //   (TH_DEF.inkWarn, 其唯一真源就是 jsx 的 PF_TH_DEF.inkWarn), 而不是只取 ov+1。
-    //   旧实现两侧不同源: 输入 100|220 前端纠成 221、jsx 却纠成 300 ⇒ 确认后数字再跳一次
-    //   (面板显示与判定不同源)。TH_DEF 尚未就绪(pfThDefaults 还没回)时退回 ov+1,
-    //   至少不破"inkWarn > inkOk"这条不变量。
     if (ov !== undefined && wv !== undefined && wv <= ov) {
       var dfltW = (TH_DEF && TH_DEF.inkWarn !== undefined) ? TH_DEF.inkWarn : (ov + 1);
       TH_DRAFT.inkWarn = Math.max(ov + 1, dfltW);
@@ -722,15 +603,8 @@
   // ⚠ v10.33: v10.32 曾在此加 dragTarget/dragDir 想做"插入位指示线", 但那是**死代码** ——
   //   dragMove 里 dragTarget 与 dragPos 被同时写成 to, 于是 drawRows 的
   //   `pos !== dragPos` 恒为 false, 指示线永不显示(外部审查 v10.32 第 1 条实锤)。
-  //   已整体删除(变量 / drawRows 分支 / CSS 两条 .drop-above/.drop-below)。
-  //   当前是「实时换位」交互: 被拖的那一行自己跟着光标走 + .dragging 高亮, 足够表意;
-  //   插入位指示线是「松手才落位」模式才需要的, 这里本就不该有。
   try {
     // v11.63: 键名换 pf_order2(理由同 pf_cards2 —— 新旧都是 8 位, 同键无法区分)。
-    //   迁移规则: 旧序列里把卡号 4(分辨率)整条**摘掉**, 大于 4 的卡号统一 -1。
-    //     9 位(0~8) → 摘 4 后剩 8 个, 得到新卡号 0~7;
-    //     8 位(0~7, v10.19~v11.14) → 摘 4 后剩 7 个(0,1,2,3,5,6,7 → 0,1,2,3,4,5,6), 末尾补清理(7);
-    //     7 位(0~6, v10.1~v10.18) → 摘 4 后剩 6 个(0,1,2,3,5,6 → 0..5), 末尾补色板(6)、清理(7)。
     var oSaved = localStorage.getItem("pf_order2");
     if (oSaved === null) {
       var oOld = localStorage.getItem("pf_order"), oLen = 0, oArr0 = [], oI0, oV0, oMap0 = [];
@@ -758,9 +632,6 @@
       // v11.87: 八卡时代(8 个卡号) → 九卡。新卡号 = CARD_N-1, **追加到末位**
       //   —— 不插到中间: 老用户排好的顺序一位不动, 新卡出现在最下面最不突兀
       //   (想挪位置就去设置里拖)。
-      // v11.94(审查): 与 pf_cards2 同一个毛病 —— 原来只补一位, 跨版本跳跃(8 位 → 10 位)
-      //   补不满 ⇒ 整条顺序存档被丢弃, 用户拖过的卡序回到出厂值。
-      //   改成逐位补齐: 旧序列必然是 0..len-1 的排列, 缺的第 k 位就该补卡号 k。
       while (oSaved.length < CARD_N) oSaved += String(oSaved.length);
       try { localStorage.setItem("pf_order2", oSaved); } catch (eOwu) {}
     }
@@ -780,8 +651,6 @@
     // ⚠ v10.33: jsx 的 c1..c7 是**固定位置**参数(ab/hd/ft/im/rs/ik/ov), 与 CARD_N 无关 ——
     //   色板走 c9(swArg)、清理走 c10(txArg), **不要改成 CARD_N-1**: 一旦有位空出来,
     //   阈值串(c8)就会被顶到 c7 上, 全卡判定按错位线序读参数(zhiban v10.16 同因)。
-    // v11.63: 图片两张卡合并后只剩一个开关 ⇒ c4(im) 与 c5(rs) 传**同一个值**,
-    //   这样 preflight.jsx 一行都不用改, CK.im / CK.rs 各自的内部门控照旧。
     var a = [CARD_CK[0], CARD_CK[1], CARD_CK[2], CARD_CK[3], CARD_CK[3], CARD_CK[4], CARD_CK[5]], i;
     for (i = 0; i < a.length; i++) a[i] = a[i] ? 1 : 0;
     return a.join(",");
@@ -794,8 +663,6 @@
     } catch (eP) {}
   }
   // 已关闭的卡: 不再渲染(v10.51 雪糕定)。
-  //   原先返回一张灰化占位卡(.card-off / .chip.off): 卡头挂「已关闭」徽标, 卡体写
-  //   "本轮未检查。在「设置」里勾选后点「开始检查」。"。雪糕要求"关掉的直接删掉, 不用再显示已关闭"。
   // v11.39: 上一版把它降级成 `return "";` 的空函数保留调用形态, 但这层间接已经
   //   没有任何意义(既不能恢复占位态、也没参数被消费) —— 按雪糕要求整体删除, 9 处调用点
   //   直接写 `: "";`。配套删除: 回归用例里钉"函数存在"与调用点计数的那几条断言。
@@ -807,9 +674,6 @@
     var list = $("setList"), mask = $("setMask");
     if (!list || !mask) return;
     // v10.1: 关闭 = 放弃未确认的草稿
-    // v10.37: 改为**整体**回滚/落盘 —— 原先只有阈值走草稿(开关与顺序即时落盘), 导致雪糕点
-    //   「关闭」时上面的改动照样生效、"关闭"和"确认"看着一样。现在四项(卡片开关 / 顺序 /
-    //   叠印版本 / 阈值)统一: commit=true 全部落盘, commit=false 全部回滚到进场快照。
     function closeSet(commit) {
       if (commit) {
         ckSave();                                   // 卡片开关 → pf_cards
@@ -844,9 +708,6 @@
           '<label class="set-ck"><input type="checkbox" id="ck' + (i + 1) + '">' +
           "<span>" + esc(CK_NAMES[i]) + "</span>" +
           // v10.31: 叠印滑块挂在卡名 span **之后**、label 之内(雪糕点名: 放到"叠印"文案后面)。
-          //   独立节点不受卡名省略号影响 —— 长卡名让位省略, 滑块始终可见。
-          // v11.94(审查): 4 -> CARD_OVP。原先是裸数字 6, v11.63 卡号前移后没跟着改,
-          //   滑块整整错挂在「色板」行上两轮版本(见 CARD_OVP 那处注释)。
           (i === CARD_OVP ? ovpSeg() : "") + "</label>" +
           '<span class="grip" data-grip="' + pos + '" title="按住拖动，调整卡片上下顺序"></span></div>';
       }
@@ -873,11 +734,6 @@
       drawRows();
     }
     // v11.39: 拖拽收尾兜底。
-    //   CEP 面板是**独立窗口**: 光标拖出面板边界再松手时, 面板的 document 收不到 mouseup
-    //   ⇒ endDrag 永不执行 ⇒ mousemove 监听常驻。之后用户以为早松手了, 在设置列表里
-    //   随便挪一下鼠标卡片顺序就跟着跳, 直到下一次点击才停。
-    //   两条兜底: ① 窗口失焦(切到 AI 画布/别的面板)立即收尾; ② mousemove 里发现
-    //   按键已经全抬起(buttons===0)也收尾 —— 兜住"没收到 up 事件"的所有情形。
     try { window.addEventListener("blur", function () { endDrag(); }); } catch (eBl) {}
     list.addEventListener("mousedown", function (e) {
       var t = e.target;
@@ -908,8 +764,6 @@
     });
 
     // v10.1: 阈值输入 —— 数值来自 jsx 下发的默认值/上次生效值
-    // v11.7(雪糕): 数字**居左**; 结构从 label 换成 div + label[for](label 内不放控件那条铁律)。
-    // v11.9(雪糕): "去掉 ▲▼ 这个吧，感觉没啥用" —— 自绘箭头整套撤掉, 只剩纯输入框。
     //   原生 spinner 仍然 `-webkit-appearance: none` 藏着(见 style.css), 但 type=number 保留:
     //   ↑↓ 键、滚轮缩放、min/step 校验都还在, 只是不画那两个按钮。
     function drawTh() {
@@ -927,7 +781,6 @@
           // v10.46(审查 P1-2 次要问题): min 0 -> 1 —— jsx 的 pfThApply 对 <=0 的值
           // 逐项回落默认(填 0 = 静默用默认值, 无任何提示); 想回默认直接清空
           // (缺项留空 = 回落默认, 语义一致且可见)。
-          // v11.22: 由写死 1 改为**按字段**取 f.min —— 见 TH_FIELDS 上方的说明。
           ' step="' + f.step + '" min="' + f.min + '">' +
           // v10.1: 单位列**无条件**生成(空就空着) —— 否则没单位的两行少一个节点,
           //   在 flex space-between 下输入框会被推到更靠右, 7 行左边界就不齐了。
@@ -966,9 +819,6 @@
       // v10.1: 默认值要到 jsx 才拿得全, 改成**第一次打开弹层**才问 ——
       //   面板一打开就自动扫描, 那次 res.th 已经把阈值带回来了, 所以正常路径下这里同步返回,
       //   不再多跑一次 jsx 解析(初版放在启动时, 会和自动扫描各 evalFile 一遍)。
-      // v11.6: 改成 **force 每次重取** —— pfThDefaults 只是把常量表拷一份回传(不碰文档、
-      //   不 evalFile), 代价可以忽略; 换来的是"TH_DEF 一旦被污染(旧版 v11.5 及以前的写法)
-      //   打开一次设置就自愈", 不必让用户重启面板。
       thEnsure(function () {
         if (!TH_DEF) return;
         // v11.6: 回调是异步的 —— 用户若已开始输入, 别把他的手输值盖回默认
@@ -1008,27 +858,14 @@
 
   // ---------- 主流程 ----------
   // v8.0: keepNotice —— 操作后(转曲/嵌入)触发的刷新必须**保留**本次成功提示。
-  //   旧版 showNotice() 之后立刻 run(),而 run() 第一件事就是清 #notice ⇒ 操作反馈一闪即没。
-  //   手动点"开始检查"时不传(照旧清掉残留旧提示);提示本身仍由 showNotice 的 5 秒计时器收尾。
-  // v8.6: 重入锁 —— 超时只是"前端不再等",ExtendScript 里的扫描仍在跑(单线程,停不下来)。
-  //   旧版超时后按钮立即恢复可点,再点会把 runPreflight() 排队再跑一遍(总耗时翻倍、
-  //   两次结果先后覆盖渲染)。scanBusy 期间忽略点击,并给一句提示,免得"点了没反应"。
   var scanBusy = false;
   // v11.39: 扫描轮次号 —— 跨轮次竞态的唯一判据。
-  //   现象: 连点两次「开始检查」, 或第一次超时(scanBusy 已被 graceTimer 强解锁)后
-  //   第二次已开跑, 而**第一轮**的 evalScript 回调这时才到 —— 它会无条件执行
-  //   scanBusy=false / 恢复按钮 / 用旧 payload 覆盖界面, 把第二轮的状态与结果打乱,
-  //   还会在第二轮仍在跑时把按钮放开(用户能再点出第三轮)。
-  //   修法: 每次 run() 领一个号, 回调首句比对, 不是最新一轮就直接丢掉。
-  //   (与 v11.6 给设置弹层加的 TH_DIRTY 是同一类问题, 那次只护了草稿。)
   var scanSeq = 0;
 
   // v10.42: 高度占位 —— 防"点完按钮页面跳回最上面"(雪糕反馈)。
   //   根因: run() 一进来就把 #results / #foot 清空, 文档高度瞬间塌到只剩顶栏,
   //     浏览器随即把 scrollTop 夹回 0(滚动位置就此丢失); 几十~几百毫秒后结果回填、
   //     高度恢复, 但位置已经回不去了 ⇒ 表现为"点一下按钮, 页面跳回顶部"。
-  //   修法: 清空前把两者当前高度锁成 min-height 占位, 渲染完成后再撤掉 ——
-  //     全程高度不塌 ⇒ 滚动位置天然保持。
   //   ⚠ 不用"记忆 scrollTop 再 scrollTo 回填": 那样在清空→回填之间会出现
   //     "先跳到顶、再跳回来"的可见闪动(扫描耗时越长越明显), 比现在更糟。
   function holdHeight(el) {
@@ -1052,11 +889,6 @@
     $("btnRun").disabled = true;
     $("loading").classList.remove("hidden");
     // v10.35: 删掉此处的**无条件**隐藏 —— 它把下方 `if (!keepError)` 直接废掉,
-    //   v8.8 加 keepError 时漏删这一行 ⇒ 一键操作失败(转曲/嵌入/清叠印)时 execAction 刚
-    //   showError 的红条, 被随后的 run(true,true) 一进来就抹掉, 用户看不到失败原因、重复操作。
-    //   现在只有 keepError 为假才隐藏(手动点"开始检查"时仍清残留)。
-    // v5.2: 顺带清掉残留的旧成功提示,避免绿条挂在新一轮结果上
-    // v8.0: 操作后刷新时保留(keepNotice=true)
     if (!keepNotice) $("notice").classList.add("hidden");
     if (!keepError) $("error").classList.add("hidden");
     // v10.42: 清空前先占住高度, 否则页面塌高 ⇒ 滚动位置被夹回顶部(见 holdHeight 注释)
@@ -1148,18 +980,10 @@
   }
 
   // ---------- 油墨样本行渲染(⑫ 拆分后两张卡共用) ----------
-  // v11.1(审查 ⑫): 这 4 个工具原本嵌在第 6 张卡(油墨)里, 但第 7 张卡(叠印)也要用
-  //   inkRows —— 拆 render 时立刻报 "inkRows is not defined"。它们是纯函数(只吃样本 + 阈值),
-  //   提到闭包级后两张卡共用一份, 顺带让"列对齐 / 合并计数 / 截断提示"只有一处实现。
 
   // v11.39: 删掉 NBSP / padInkDesc / markLightChannels 三个函数。
-  //   它们是 v6.3「四色分量用 U+00A0 补齐到 4 字符」和 v7.6「过浅分量标白」的**旧实现**,
-  //   服务的是 ul.list 的等宽文本行。v11.24 油墨卡改成 ul.ink-tbl 表格后, 定宽对齐改由
-  //   CSS 逐列<i>负责(inkSegs / inkCvCell), 标白也搬到了 inkSegs —— 这条文本分支
-  //   从此不可达(inkRows 的三个调用点全部传 tbl 真值), 三件套成了纯死代码。
   //   ⚠ 功能没有丢: 标白仍在 inkSegs(第 2 参 markLight)、列对齐仍在 .ik-cv > i。
   //   ⚠ 配套删掉了 ink-align.js 里对这三个函数的抽取式断言(那套前提已不存在)。
-  // v11.24: 油墨卡色块 —— CMYK 描述转屏幕近似色(减色模型)。
   //   ⚠ 只用于"看个深浅"，不做颜色管理；纯黑 K100 在深底上看不见，故另给浅一档边框。
   function inkCssColor(desc) {
     var g = function (k) {
@@ -1203,9 +1027,6 @@
   }
 
   // v11.24(B2): 一行 = [色块/线] 位置 色值 数值 ×数量。
-  //   ① 填充画**实心圆点**、描边画**圆头短线** —— 形状即语义，不用再读"填充/描边"这四个字。
-  //   ② 线宽块(desc 是 "0.06mm" 这种) 没有色值，线高按粗细取 1px / 2px。
-  //   ③ 来源 [文字]/[图形] 与对象名移到 title：360 宽下塞不下，且这两项对判断影响小。
   function inkLi(srcLabel, s, markLight, n) {
     if (typeof s === "string") s = { name: "", where: "", desc: s };
     var d = String(s.desc === undefined ? "" : s.desc);
@@ -1246,17 +1067,10 @@
       '<b class="ik-n">' + esc(cnt) + "</b></li>";
   }
   // 问题块标题: 名称 N 处
-  // v6.4: 改"数字染色"——标题文字取常规色,只有计数 N 上黄/红(与全站规则一致)
-  // v7.0: 第 4 参 hint 为样本截断提示,渲染在标题同一行最右(不带括号)
-  // v11.53: 第 5 参 sub = 该块的定位子类型(over/heavy/light/thin, 见 inkLocBtn)。
-  //   按钮紧跟在"N 处"后面(雪糕框的位置), 不是最右侧 —— 最右侧留给截断提示。
-  // v11.54: 按钮从 .row-t **里面**挪到外面, 成为 .ink-block 的兄弟节点。
   //   原因: 窄面板(≤280px)下 22px 的按钮会把「油墨总量220~300」挤成两行(实测 40px);
   //   而要让标题"省略号降级"就必须给 .row-t 加 overflow:hidden —— 按钮在它内部
   //   会被一起裁掉。挪出来之后: .row-t 可缩可省略, 按钮恒 16px 不被裁,
   //   .row-h 仍靠 margin-left:auto 贴右。间距由 .ink-block 的 gap:8px 提供。
-  // v11.61(雪糕选 B): 量词 处 -> 个。这几块数的是**图形/对象**, 中文里"个"才对;
-  //   "处"留给"位置数"(叠印、字号线这类按落点数的地方)。
   //   所以下面四处的 capHint 也一并 处 -> 个, 否则标题说"3 个"、右边提示却说"仅列出前 20 处"。
   function inkBlock(name, n, lvl, hint, sub) {
     return '<div class="ink-block"><span class="row-t">' + esc(name) + ' <b class="' +
@@ -1267,16 +1081,12 @@
   // v11.53: 卡⑥ 每块自己的定位按钮 —— 只选中**这一块**的问题对象。
   //   雪糕: "油墨那块的选择不要放在徽标左侧，放到我框起来的地方，每个选择是选当前的内容，
   //          例如描边的只选描边的"。
-  //   卡⑥ 原来只有卡头一颗按钮、选的是四块的并集；块内各一颗之后,
-  //   "描边<0.1mm" 那颗只选描边过细的图形、"色版<5%" 那颗只选色版极浅的,
-  //   不会再一锅端。
   //   ⚠ sub 走 data-sub 传回 onLocate —— 白名单校验在 onLocate 里, 这里只管发。
   //   ⚠ 图标与卡头那颗同一 path/同一 viewBox, 只是显示 12×12(16px 盒)。
-  //   ⚠ v11.55 同上: viewBox 按**墨迹形心**对称, 不是按包围盒 —— 详见 locateBtn 注释。
+  //   ⚠ v11.55 同上: viewBox 按**墨迹形心**对称, 不是按包围盒。
+  //   ⚠ v12.20 起卡头那颗已删, 这里是**全站唯一**的定位按钮生成器(locBtnAt)。
   // v11.63: 把卡⑥ 的块内定位按钮抽成通用版 —— 合并后的「图片」卡要在两段各放一颗
   //   (4 = 未嵌入的链接图, 5 = 分辨率偏低的图)。svg 与几何必须与卡⑥ 完全一致。
-  //   v11.65(雪糕): 9 -> 12(与卡头那颗同比例放大)。盒子仍是 16×16、vertical-align 仍 0
-  //     ⇒ 行盒仍 20px, 卡⑥ 四块与图片卡两段的行高一个像素都不动。
   function locBtnAt(n, sub, tip) {
     return '<button class="ink-loc" data-locate="' + n + '"' +
       (sub ? ' data-sub="' + sub + '"' : "") +
@@ -1289,13 +1099,6 @@
     return locBtnAt(6, sub, "");
   }
   // v7.7: 相同样本合并成一行(行尾 " ×n"),再截到前 cap 组。
-  // v7.8: jsx 已改成"按不同值收"并在样本上带 n(= 文档全量出现次数)。因此:
-  //   ① 入池样本天然互不相同 ⇒ 分组基本是 1 条 1 组,cap 不再吃掉不同的色值(能填满 5 行);
-  //   ② 计数**优先取 s.n**(全量真值,不受采样池限制);旧 jsx 缓存里没有 n 时才按 1 条累计。
-  // v7.9: 有 total 的块(油墨总量两块)先按 total 从高到低全局排序再截断 → 面板上数字单调递减。
-  //   rows: [{l:"文字"|"图形", s:样本, markLight:bool}]
-  //   分组键 = 来源标签 + 名称 + 填充/描边 + 色值 + 总量 —— 只有"完全一样"才合并;
-  //   不跨 [文字]/[图形] 合并,也不因名称不同而强行并成一条。
   //   返回 {html, shown}: shown = 屏幕上实际体现了多少"原始样本条数"(供截断提示判断);
   //   合并后 5 行可涵盖 >5 条原始样本,故提示条件须与 shown 比,不能与"行数"比。
   function inkRows(rows, cap, tbl) {
@@ -1334,23 +1137,10 @@
 
   // ---------- 渲染 ----------
   // ---------- v11.75(雪糕选 A): 样本名单「默认 5 条 + 卡内展开全部」 ----------
-  // v11.76(雪糕选 B): 展开控件从「独占一行的文字按钮」改成标题行折角箭头, 零新增行高。
-  // v11.77(雪糕改选 C): 箭头从标题行最左挪到最右(与卡内定位三角错开)。
   //   仍用 B 的「标题行注入 SVG」, 不退回方案页 C 的负外边距 + 伪元素硬提回上一行:
   //   ⚠ 不能靠 .row-t 撑开: .ink-block .row-t 是 flex:0 1 auto, 不吃剩余宽度;
   //     也不能靠 float: flex item 上 float 被忽略, 普通 div 里 float 箭头还会掉出行盒。
-  //   ⇒ 标题行统一 flex, 箭头 margin-left:auto 吃剩余宽度; 已有 .row-h(截断提示,
-  //     自带 margin-left:auto)的行改挂 pf-exp-after-h, 免得两个 auto 平分空间。
-  //   整行标题就是控件, 零新增行高。字体卡的「未转曲文本框 N 个」本来就是标题行,
-  //   不许再补「样本名单」之类的占位行。
-  // jsx 侧名单采集上限已提到 PF_SAMPLE_MAX(软封顶), 这里**只管显示**:
-  //   · 每个 ul.list / ul.ink-tbl 的第 cap+1 条起加 hidden + data-pf-x, 默认折叠;
-  //   · 有折叠行的名单, 把箭头注入它**紧邻的标题行 div** 内部末尾(</div> 之前);
-  //   · 展开用 JS 直接移除 hidden 属性, 不切 class、不重绘、不重发跨桥。
   // ⚠ 这是**字符串级**后处理: 预览沙箱没有真 DOM, 但它也要拿到增强后的 HTML。
-  //   两步走: ① 先折叠所有 ul(不管有没有标题行, 名单都能收); ② 再给有折叠行的
-  //   名单配对标题行并注入箭头。标题行限定为不含嵌套 div 的最内层行, 免得从
-  //   .card 开头一路吞到名单。
   // ⚠ v11.79: capHint 已停用、row-h 不再渲染; inkRows 的截断计数口径仍一个字不改。
   var PF_EXPAND_ARROW =
     '<button type="button" class="pf-exp-arrow" data-pf-expand="1" ' +
@@ -1441,61 +1231,57 @@
     lastDocKey = docKey(d); // v5.6: 记录文档指纹,供焦点切换比对
     LAST_SCAN = d;          // v11.104: 供各确认框报数量
     // v10.1: 阈值随结果一起回传(jsx 的 PF_TH_DEF 是唯一真源) —— 面板只显示, 不保存默认值。
-    //   d.th 缺失(极旧的 jsx 缓存)时沿用上次生效值; 都没有则显示 "?" 而不是猜一个数字。
     // v11.6: ⚠ 只更新生效值, **不再**顺手写 TH_DEF。d.th 是"生效值"(用户改动已叠加在上),
     //   不是出厂默认 —— 原 `if (!TH_DEF) TH_DEF = d.th` 把它当默认值, 且 `!TH_DEF` 保证
     //   只写一次、永不更正 ⇒ 用户改过的阈值就此变成"默认值", 「重置默认」重置到自己的值。
-    //   (雪糕 2026-10-20 真机: 油墨超标 301 / 色版 20 / 描边 1 三项点重置纹丝不动。)
-    //   TH_DEF 的唯一来源 = jsx 的 pfThDefaults(), 见 thEnsure()。
     if (d && d.th) { PF_TH = d.th; }
     // v3.9: 文件名/路径/构建号统一放底部 footer(原顶部信息条已移除)
     var foot = $("foot");
     // v7.2: 去掉常显的"JS构建 <戳>"——平时只是调试信息(版本号顶栏 <span class="ver"> 已可见;
     //       出错时 showError 仍会带上构建号)。footer 只留文件名/路径/符号提示。
-    foot.innerHTML =
-      '<span class="fname">' + esc(d.docName) + "</span>" +
-      (d.docPath ? '<span class="fpath">' + esc(d.docPath) + "</span>" : "") +
-      // v4.8: 符号内部扫描提示(仅当文档含符号时)
-      (d.symbols && d.symbols.count > 0
-        ? '<span class="fbuild">符号 ' + d.symbols.count + " 个" +
-          (d.symbols.truncated ? "(仅列出前 " + thv("scan") + " 个)"
-          : (d.symbols.scanned ? "(已检查内部内容)" : "(内部不可访问)")) + "</span>" : "") +
-      // v11.100: 分段耗时 —— 只在总数上露一个数。
-      //   雪糕反馈"有时候打开文件跑脚本会卡好几分钟", 光看总数分不清是遍历卡、读图卡还是
-      //   字体卡; 有了这行就能一眼定位, 也方便把明细发回来。
-      //   d.ms 是 [[段名, 累计毫秒], ...], 两两相减得各段。
-      // v12.4(雪糕): 明细从**原生 title 悬停**改成**点击展开的常驻行**。
-      //   起因: 他要截图发人, 但一按 Alt(截图/取色)tooltip 就消失 —— 而且原生 tooltip 由
-      //   系统绘制, 多数截图工具根本抓不到。换成页面内节点后能随便截, 还能选中复制。
-      //   ⚠ 展开状态**不记忆**(雪糕选"不记住"): 每次 render 都从收起开始。
-      //     故这里不能读任何 localStorage, 也不用给 .foot-ms-x 加持久化。
-      //   ⚠ 段数会有 7~8 段(遍历/画板/色板/清理/专色/对照/后处理), 全铺开会折 3~4 行,
-      //     所以默认收起是必须的, 不能图省事一直显示。
-      (function () {
-        if (!d.ms || !d.ms.length) return "";
-        var arr = d.ms, i, prev = 0, parts = [], total = 0, seg;
-        for (i = 0; i < arr.length; i++) {
-          seg = arr[i][1] - prev;
-          // 0.0s 的段也留着 —— "这段几乎不花时间"本身是有用信息(排除法用得上)
-          parts.push('<span class="fms-seg">' + esc(arr[i][0]) + " " + (seg / 1000).toFixed(1) + "s</span>");
-          prev = arr[i][1];
-          total = arr[i][1];
-        }
-        // 明细默认 hidden; 靠 .foot-ms.open 加类展开(见下方 document 级事件委托)
-        //   tabindex+role: 键盘也能 Tab 到、回车展开(与鼠标同一条 data-pf-ms 通路)。
-        //   ⚠ 明细**不用 querySelector 去取** —— 老测试(bt136)的假 DOM 节点只实现了
-        //     getAttribute/setAttribute, 没有 querySelector。用最近兄弟 + 属性判状态即可,
-        //     真浏览器与假节点两条路都通, 也不用给测试补方法。
-        return '<span class="fbuild foot-ms" data-pf-ms="1" tabindex="0" role="button" ' +
-          'data-pf-open="0" title="点击展开各段耗时">耗时 ' +
-          (total / 1000).toFixed(1) + 's<svg class="fms-arw" viewBox="0 0 10 6" aria-hidden="true">' +
-          '<polyline points="1,1 5,5 9,1" fill="none" stroke="currentColor" ' +
-          'stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
-          "</span>" +
-          // ⚠ 明细必须是外层 span 的**下一个兄弟** —— toggleMsDetail 用 nextElementSibling 取。
-          //   放进 span 里面会取到 null(假 DOM 无 querySelector)。
-          '<span class="fms-detail" hidden>' + parts.join("") + "</span>";
-      })();
+    //   ⚠ .foot-ms 与 .fms-detail 必须**互为兄弟**(toggleMsDetail 用 nextElementSibling 取)。
+    //   ⚠ d.ms 缺失(旧 jsx 缓存 / 前置段失败)时回落到旧的两行(fname + fpath),
+    //     否则页脚会变成空的 —— 文件名再怎么说也是必须看得见的那一项。
+    var ftrSym = (d.symbols && d.symbols.count > 0)
+      ? '<span class="fbuild">符号 ' + d.symbols.count + " 个" +
+        (d.symbols.truncated ? "(仅列出前 " + thv("scan") + " 个)"
+        : (d.symbols.scanned ? "(已检查内部内容)" : "(内部不可访问)")) + "</span>"
+      : "";
+    var ftrMain;
+    if (!d.ms || !d.ms.length) {
+      ftrMain = '<span class="fname">' + esc(d.docName) + "</span>" +
+        (d.docPath ? '<span class="fpath">' + esc(d.docPath) + "</span>" : "");
+    } else {
+      // d.ms 是 [[段名, 累计毫秒], ...], 两两相减得各段; 0.0s 的段也留着
+      //   —— "这段几乎不花时间"本身是有用信息(排除法用得上)。
+      var arr = d.ms, i, prev = 0, parts = [], total = 0, seg;
+      for (i = 0; i < arr.length; i++) {
+        seg = arr[i][1] - prev;
+        parts.push('<span class="fms-seg">' + esc(arr[i][0]) + " " + (seg / 1000).toFixed(1) + "s</span>");
+        prev = arr[i][1];
+        total = arr[i][1];
+      }
+      // tabindex+role: 键盘也能 Tab 到、回车展开(与鼠标同一条 data-pf-ms 通路)。
+      // 明细**不用 querySelector 去取** —— 老测试(bt136)的假 DOM 节点只实现了
+      //   getAttribute/setAttribute; 用最近兄弟 + 属性判状态即可。
+      ftrMain = '<span class="fbuild foot-ms" data-pf-ms="1" tabindex="0" role="button" ' +
+        'data-pf-open="0" title="点击展开路径与各段耗时">' +
+        '<span class="fms-t">耗时 ' + (total / 1000).toFixed(1) + "s ·</span>" +
+        '<span class="fname">' + esc(d.docName) + "</span>" +
+        // v12.23(雪糕: "这个箭头方向不对, 默认和展开都不对"): 图标换成与卡内展开箭头
+        //   **完全同一枚**(viewBox 0 0 10 10 + 右折线 3,1 7,5 3,9): 收起朝右 ▸、展开转 90°
+        //   朝下 ▾。旧版是 viewBox 0 0 10 6 的下折线, 不转时朝下、转了朝左 —— 两个状态
+        //   都跟面板里其它箭头反着来。
+        '<svg class="fms-arw" viewBox="0 0 10 10" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        '<polyline points="3,1 7,5 3,9"/></svg>' +
+        "</span>" +
+        // ⚠ 明细必须是外层 span 的**下一个兄弟** —— toggleMsDetail 用 nextElementSibling 取。
+        '<span class="fms-detail" hidden>' +
+        (d.docPath ? '<span class="fms-path">' + esc(d.docPath) + "</span>" : "") +
+        parts.join("") + "</span>";
+    }
+    foot.innerHTML = ftrMain + ftrSym;
 
     var cards = [];   // v10.1: 每卡先各存一格(v10.13 起八张), 最后按 CARD_ORDER 拼接(见函数末尾)
     // v10.0: 按"本轮扫描用的开关快照"判定占位卡(扫描后又改勾选不会拿旧数据当新结果显示)
@@ -1508,7 +1294,6 @@
     //   ⇒ 九张卡一起空白, 用户只看到"面板没反应"。而 jsx 少回一个字段(旧版缓存 /
     //   前置段扫描失败)就会命中: renderCardArtboard 直接读 d.artboards.length,
     //   卡④读 d.images.linked, 卡⑨读 d.black.xxx —— 其余卡都有 `|| []` 兜底, 这几处没有。
-    //   现在单卡失败只废掉那一张, 并在卡内说明原因, 其余八张照常显示。
     function safeCard(fn, name) {
       try { return fn(d, scanCk); } catch (e) {
         var why = (e && e.message) ? e.message : String(e);
@@ -1645,7 +1430,7 @@
     for (var i = 0; i < d.artboards.length; i++) {
       var a = d.artboards[i];
       abRows += "<tr><td>" + esc(a.name) + (i + 1 === d.activeArtboard ? ' <span class="dim">(当前)</span>' : "") +
-        '</td><td class="mono">' + bnum(a.w) + " × " + bnum(a.h) + "mm</td></tr>";
+        '</td><td>' + bnum(a.w) + " × " + bnum(a.h) + "mm</td></tr>";
     }
     var bleedLevel = "ok";
     function bnum(v) { return (typeof v === "number" && isFinite(v)) ? v : 0; }
@@ -1750,42 +1535,33 @@
     var tinyChip = "";
     // v5.24: htx 提前计算——全转曲文案与徽标合并计数都要用
     var htx = (d.hiddenText && d.hiddenText.count > 0) ? d.hiddenText : null;
+    // v12.20(雪糕): 定位按钮从卡头下移到正文 —— 有未转曲文字时落在「未转曲文本框 N 个」
+    //   这一行末尾, 全转曲但缺字体时落在「缺失字体 N 个」后; 两者都无则不给按钮
+    //   (与旧 fLoc 同一口径: totalText>0 || htx || hasMissing)。
+    //   ⚠ 图标用 .ink-loc(16px 盒 / 12px 图标), 与卡⑥ 块内那颗完全同款。
+    var fLocBtn = (d.fonts.totalText > 0 || htx || hasMissing)
+      ? locBtnAt(3, "", "选中全部文本框 (锁定/隐藏的只提示位置，不改状态)") : "";
     if (d.fonts.outlined) {
       fLevel = hasMissing ? "bad" : "ok";
       fChip = "已转曲";
       fChipLevel = "ok"; // 转曲状态本身是好的,徽标不跟随卡片红色;缺失风险由并列徽标承担
       // v5.24: 文案改单句"可见文字 已全部转曲，另有 N 个隐藏文字未转曲"
-      // v11.67(雪糕选 C): ok 态统一成「无 X。」句式 —— 与卡②/④/⑥/⑦ 同形。
       //   ⚠ 有隐藏文字时不能笼统说"无未转曲文字"(隐藏的也是文字) ⇒ 限定成"可见未转曲文字",
       //     后半句照旧报隐藏处数, 语义不矛盾。
       fHtml = htx
         ? '无可见未转曲文字，另有 <b class="warn-t">' + htx.count + '</b> 个隐藏文字未转曲。'
       : '无未转曲文字。';
       // v5.18: "隐藏图层/对象中的文字未计入…"提示灰字按用户要求移除
-      if (hasMissing) fHtml += renderMissingFonts(missingFonts);
+      if (hasMissing) fHtml += renderMissingFonts(missingFonts, fLocBtn);
     } else {
       fLevel = "bad";
       fChip = "未转曲 " + d.fonts.totalText + " 个";
       fChipLevel = "bad";
       // v7.1: 去掉冗余的"发现"与"涉及"
-      // v11.61(雪糕选 B「名词打头」): "26 个未转曲文本框" -> "未转曲文本框 26 个"。
-      //   全站口径: 行标题/徽标一律 **名词在前、数字在后**, 与"缺失字体 2 个""隐藏图层 3 个"
-      //   同一形态; 叙述句(如"另有 3 个隐藏文字未转曲")不动 —— 那是中文自然语序, 硬倒装反而不通。
-      // v11.76(B): 包成一行 div, 让 pfExpandHtml 能把箭头注入这一行。
-      // v11.77(C): 箭头改落这一行最右侧, 文字仍在最左, 不补占位行。
-      //   pf-exp-head 让这行变 flex(其它标题行本来就是 flex), 箭头才能 margin-left:auto 贴右。
-      //   原来它是 card-body 里的裸文本(承载不了按钮); 包 div 后仍独占一行, 视觉零变化。
-      // v11.82: 整句再包一层 <span> —— .pf-exp-head 带 gap:8px, 裸文本会被拆成
-      //   匿名 flex item, "未转曲文本框"/数字/"个" 之间各多 8px 间隙。
       //   包成单个 item 后 gap 只剩"文字块 ↔ 箭头"一处, 而箭头靠 margin-left:auto 贴右, 不受影响。
-      var parts = '<div class="pf-exp-head"><span>未转曲文本框 <b class="warn-t">' + d.fonts.totalText + "</b> 个</span></div>";
+      var parts = '<div class="pf-exp-head"><span>未转曲文本框 <b class="warn-t">' + d.fonts.totalText + "</b> 个</span>" + fLocBtn + "</div>";
       if (d.fonts.names.length) {
         // v5.0: 字体名可能超长(罕见),同样单行截断+title 悬停看全名
-        // v11.75(雪糕选 A): 原 v5.19 的 8 条硬截断是「前端第二道截断」——
-        //   jsx 侧名单已多收, 到这里又被砍回去 ⇒ 卡内「展开全部」永远展不满。
-        //   现在全量交给 pfExpandHtml 折叠(默认 5 行), 不再另设上限 / 不再有"等 N 种"。
-        // v11.62(雪糕): 去掉 "，字体:" 这个子标签 —— "未转曲文本框 26 个，字体:" -> 直接跟名单。
-        //   卡名「字体 · 转曲」已经交代了这份名单是什么, 多一个"字体:"只是把一句标题切成两截。
         parts += '<ul class="list">' + d.fonts.names.map(function (n) {
           var full = decodeImgName(n);
           // v11.82(雪糕): 去掉 JS 侧硬截断 —— 原来 truncName(full, 34) 先把名字砍到 34 字,
@@ -1794,7 +1570,7 @@
           return '<li class="trunc" title="' + esc(full) + '">' + esc(full) + "</li>";
         }).join("") + "</ul>";
       }
-      if (hasMissing) parts += renderMissingFonts(missingFonts);
+      if (hasMissing) parts += renderMissingFonts(missingFonts, "");
       fHtml = parts;
       if (d.fonts.truncated) fHtml += '<div class="dim">(仅列出前 ' + thv("scan") + ' 个)</div>';
     }
@@ -1817,10 +1593,6 @@
       // v7.0: 截断提示回到标题行右侧(同一行、右对齐、不带括号)
       var tinyHint = (tiny.count > tiny.samples.length) ? capHint("处") : "";
       // v7.1: 去掉冗余的"发现"与"的文字"
-      // v11.57(雪糕): 数值列改成**两列**(名字 + 值)。起因: "这里都没有对齐" ——
-      //   旧版是 名字 + " — " + 值 同一文本流, 值的 x 坐标完全由名字宽度决定,
-      //   实测同一列表里 "编号"/"版权说明" 的值左缘差 22px; 名字超长时省略号
-      //   还会把值一起吃掉。
       //   ⚠ .trunc 不再挂在 li 上(它是 white-space:nowrap + overflow:hidden,
       //     和 flex 布局打架), 省略号交给 .nm 自己降级; li 换 class="kv2"。
       //   ⚠ 单位前统一加空格("4.2 pt"), 与分辨率行的 "170.8 ppi" 同一写法。
@@ -1870,22 +1642,17 @@
         '<button class="btn-action" id="btnOutline">一键转曲</button>' +
         '</div>';
     }
-    // v11.41: 有未转曲文字或缺字体 → 卡头给定位按钮 (pfLocate(3) 选中全部 TextFrame)
-    var fLoc = (totalOutline > 0 || hasMissing) ? 3 : 0;
-    return scanCk[2] ? card("字体", fLevel, fChip, fHtml, fChipLevel, missChip + tinyChip, fLoc)
+    // v11.41: 有未转曲文字或缺字体 → 正文给定位按钮 (pfLocate(3) 选中全部 TextFrame)
+    // v12.20: 按钮已在上面插进正文(未转曲行 / 缺失字体行), 卡头不再挂 —— 这里不再算 fLoc。
+    return scanCk[2] ? card("字体", fLevel, fChip, fHtml, fChipLevel, missChip + tinyChip)
     : "";
   }
 
   // v11.63(雪糕选 C): 「图片嵌入」+「图片分辨率」合并成一张「图片」卡(九卡 → 八卡)。
-  //   合并只发生在渲染层 —— jsx 仍分别回 d.images / d.resolution, ckArgs 把 c4/c5 传同一个开关。
   //   合并后必须处理掉四处矛盾(都只有合并才会冒出来):
   //     ① 卡头原来有两颗定位箭头(4 = 未嵌入的链接图 / 5 = 低清图), 形状一样、没有文字,
   //        用户分不清谁管谁 ⇒ 改成两段各一颗块内按钮(沿用卡⑥ 的 .ink-loc + data-locate),
   //        卡头不再挂定位按钮, 顺带把宽度还给标题。
-  //     ② 总数说了两遍 —— "嵌入 11 张 + 链接 6 张" 与 "共 17 张图片"
-  //        ⇒ 分辨率行不再报总数, 只报两档: "≥300ppi 15 张 · <300ppi 2 张"。
-  //     ③ 分项里"图片"重复三次 ⇒ 精简成 "嵌入 11 张 · 链接 6 张 · 缺失 1 张"。
-  //     ④ 两个红色挤在一行 ⇒ 链接降为黄(有链接图是常态, 只是提醒), 只有"缺失"保持红。
   //   ⚠ 卡级判定随之分开(合并前"有链接图"就直接判 bad, 与"文件真的丢了"同级):
   //        缺失链接 → bad; 仅有链接 / 分辨率偏低 / 结果不完整 → warn; 否则 ok。
   function renderCardImages(d, scanCk) {
@@ -1922,21 +1689,10 @@
     }
     // v11.64(雪糕选 B): 卡头补一颗**次徽标** —— 主徽标仍只报"最严重一档", 但叠加时
     //   (比如既有缺失又有低清)光一颗看不出还有别的活儿要干。
-    //   口径: 次徽标报"能下手处理"的那两类(偏低 / 结果不完整), **不报"有链接图"**
-    //     —— 有链接是常态, 段 1 的计数行已经用黄字标了, 挂到卡头是噪音。
-    //   取法: 按与主徽标同源的优先级排成 iCand, 只有"主徽标正好等于候选第一位"时才挂
-    //     第二位; 这样"全部嵌入 / 无图片 / 有链接图"三种 ok~轻状态永远不会多出一颗。
-    // v11.69(雪糕): "如果图片全部嵌入应该显示全部嵌入这种的文案, 现在只会显示偏低 3 张"。
     //   根因是 v11.63 合并两卡把「嵌入状态」与「分辨率状态」压进了同一条优先级链 ——
     //   "全部嵌入"只是 iChip 的初值, 前面任何一档成立它就永远不出现。于是
     //   「3 张全嵌入 + 3 张都低清」卡头只剩「偏低 3 张」, 而"图都在文件里"这个安全信号消失。
-    //   ⇒ 维度补位: 嵌入维度已干净(无缺失、无链接、有嵌入)时, 追加一颗**绿**徽标
-    //     「全部嵌入」作为末位候选。它排在"未完成"之后 —— 过程状态(检查没跑完)比已完成
-    //     状态更该被看到, 所以只有"偏低 + 未完成 + 全嵌入"三态叠加时它才让位(罕见, 接受)。
     //   ⚠ 候选从字符串改成 {t,lv} 对象: 次徽标不再是清一色 warn, "全部嵌入"必须是绿。
-    // v11.70(雪糕): "全部嵌入、全部达标 这个状态改成 2 个徽标吧" ——
-    //   既然"另一个维度已干净"可以占次位, 分辨率维度的干净状态也该有个名字。
-    //   `全部达标` = 分辨率维度全清(有图、无低清、无读不出、未截断), 与 `全部嵌入` 对等。
     //   ⚠ 条件里要带 missN === 0: 缺了源文件的那张根本量不出 ppi, 这时说"全部达标"
     //     与同屏的「缺失 N 张」自相矛盾。带上它之后, 有缺失时这颗绿徽标永不出现。
     var iCand = [];
@@ -1947,8 +1703,6 @@
     //   "首位相等才挂次位"对它永远不成立。后果: 有链接图且分辨率全清时, 主徽标是黄的
     //   「有链接图」、iCand[0] 却是「全部达标」⇒ 两者不等 ⇒ 绿徽标被吞掉,
     //   "虽然是链接图但分辨率都够"这个正面信号用户看不到。
-    //   ⇒ 只在"有链接 + 分辨率全清"这一种状态下把「有链接图」补成第 0 位,
-    //     次徽标便自然挂出绿色的「全部达标」。
     //   ⚠ 不可无条件 push —— 那样"有链接 + 有低清"会多挂一颗黄「有链接图」,
     //     正是上面"不报有链接图"那条注释要避免的噪音(bt130 的 #有链接不补 守着)。
     if (missN === 0 && linkedN > 0 && lowN === 0 && !rsIncomplete && rs.total > 0) {
@@ -1974,9 +1728,6 @@
     if (im.linked && im.linked.length) {
       // v11.63: 小标题行「未嵌入」整行删掉 —— 上方块标题已经写着"链接 6 张",
       //   紧接着的清单只可能是这 6 个文件, 再挂一个小标题就是同一件事说两遍。
-      //   (v7.1 当时只删了括注, v11.62 去掉了它的尾冒号, 这一轮连标签一起去。)
-      // v5.0: 链接文件名(name/file 路径)可能超长或 URL 编码,解码+单行截断
-      // v5.19: 两行并一行——只显示文件名,完整路径移到悬停 title,清单高度减半
       iHtml += '<ul class="list">' + im.linked.map(function (it) {
         var fn = decodeImgName(it.name);
         var ff = decodeImgName(it.file);
@@ -2004,13 +1755,6 @@
         iHtml += '<ul class="list">' + rs.samples.map(function (s) {
           var full = decodeImgName(s.name);
           // v11.82: 不再 JS 硬截断(原 truncName(full, 34)), 交给 CSS `.trunc` 按像素宽省略。
-          // v8.2: jsx 的 ppiOf 返回**原值**(带小数,为的是卡 300 阈值时不误判),显示时不输出长小数
-          //   —— 与油墨 total 同一口径(jsx 传原值 / 前端格式化)。
-          //   旧版(≤v8.1)这里直接输出 s.ppi ⇒ 面板上出现 "170.776863599299 ppi" 这种长小数。
-          // v11.46(雪糕): 取整改成**保留 1 位小数**。起因: "300ppi 的也选择中了" ——
-          //   实测 299.6 的图被 Math.round 显示成 "300 ppi", 面板上就变成"写着 300 却
-          //   被判偏低", 看着像判定错了。留 1 位小数后 299.6 就是 299.6, 一眼能对上;
-          //   整数仍显示整数(300 而不是 300.0), 不引入视觉噪音。
           var ppiShow = (typeof s.ppi === "number" && isFinite(s.ppi)) ? (Math.round(s.ppi * 10) / 10) : s.ppi;
           // v11.57(雪糕): 两列 + 单位前留空格, 与字号块同一套(详见上方字号那条)。
           return '<li class="kv2" title="' + esc(full) + "  " + ppiShow + ' ppi">' +
@@ -2035,7 +1779,7 @@
     }
     // v11.63: 卡头不再挂定位按钮 —— 两段各有一颗块内按钮(4 = 链接图 / 5 = 低清图),
     //   卡头再挂一颗只会让人分不清它选的是哪一边。
-    return scanCk[3] ? card("图片", iLevel, iChip, iHtml, null, iChip2, 0) : "";
+    return scanCk[3] ? card("图片", iLevel, iChip, iHtml, null, iChip2) : "";
   }
 
   function renderCardInkStroke(d, scanCk) {
@@ -2054,7 +1798,6 @@
     //   —— 本卡唯一带红色动作按钮的块。
     //   ⚠ 旧 jsx(缓存里没有 richBlack 键)一律兜成 0 —— 否则 rb.count 读 undefined 会让
     //     "四色黑 0 个"的块凭空出现(undefined > 0 恒假, 但 rbN 传给 inkBlock 会显示 undefined)。
-    //   v11.92: 只读 count —— 块里不再列样本(见下方说明), jsx 那边也跟着只留计数。
     var rb = d.black.richBlack || { count: 0 };
     var rbN = rb.count || 0;
 
@@ -2081,10 +1824,6 @@
       blocks += warnRows.html;
     }
     // 块 3: 色版<5%(黄,CMYK 某分量) —— 用户指定排在描边块之前
-    //   v11.4: 文案由区间式改为 "<阈值%" 式: ① 不再做"阈值减 1"的减法
-    //     (阈值取不到时它正是问号的来源); ② 与同卡其余三块口径统一 ——
-    //     "油墨总量>300" / "描边<0.1mm" / "<300ppi" 都用 <> 号; ③ 语义不变:
-    //     0 表示该色版不用(不算太浅), 判定只收 1 ~ (阈值-1)。
     if (lightN > 0) {
       var lightRows = (light.samples || []).map(function (s) {
         return { l: s.src === "text" ? "文字" : "图形", s: s, markLight: true };  // v7.6: 过浅分量标白
@@ -2127,13 +1866,6 @@
     // ===== v11.91: 四色黑 → 单黑 =====
     //   位置: 四个"只报告"的块之后、灰色汇总行之前 —— 这是本卡唯一带红色动作按钮的块,
     //   放最后才不会被夹在一堆名单中间误点。
-    //   口径(v12.14): 四通道之和 >= 设置里的「四色黑合计达」(默认 330, jsx 的 PF_RB_SUM);
-    //   文字填充与描边都算、图形填充/描边都算 —— 与上面两个油墨总量块同源。
-    // v11.92(雪糕): **不列样本清单** —— 与上面「油墨总量>300」那张表是同一批对象
-    //   (累计 >= rbSum 必然 > inkWarn 的默认值, 一屏里同一个东西列两遍)。
-    // v11.93(雪糕): 标题行「四色黑 N 个」和那行灰字说明**也去掉** —— 卡头徽标已经写着
-    //   「四色黑 N 个」, 块里再报一遍是第二次重复。块内只剩 勾选 + 按钮;
-    //   数量与判定口径挂到按钮的 title 上(悬停可见), 不为它单独占行。
     // v11.94(审查): 量词「个」改「处」—— rbN 是 jsx 侧按**填充/描边各一次**累加的
     //   (jsx 的 black.richBlack.count 在两个写入点各 ++), 一个对象填充与描边都是四色黑
     //   会算 2。按 v11.61 定的口径「个 = 对象 / 处 = 落点」, 这里必须是「处」,
@@ -2146,7 +1878,6 @@
         // v11.114(雪糕选 A): title 里点明「四色黑」与上面「油墨总量>300」是**两条线** ——
         //   雪糕问过"为什么外面检测 >300、转单黑却按 >320"。答案是这两个数管的不是一件事:
         //   300 是「要不要报给你看」的检测线, 另一个是「能不能安全地一键转单黑」的判断线。
-        // v12.14: 判断线提成可调项(rbSum, 默认 330) ⇒ 文案改成读 thv("rbSum")。
         //   ⚠ **不要再硬编码这个数**: 前端现在有它的镜像(TH_KEYS 末位), 写死必然与设置又走散。
         '<button class="btn-action" id="btnRbK100" title="与上面的「油墨总量>' + thv("inkWarn") +
         '」是两条线：四色黑只看 C+M+Y+K 之和是否 >=' + thv("rbSum") +
@@ -2173,8 +1904,6 @@
     // 徽标: v11.66(雪糕选 B / P4) 换成"主 + 次"两段式, 与图片卡同一口径。
     //   旧口径是一条互斥链: 有超标就只报"超标 N 处", 否则把 偏重/描边细/色版浅 三类
     //   **加成一个数**报"注意 N 处" —— 既看不出是哪一类, 超标时偏重也会被整段盖掉。
-    //   新口径: 按 超标 > 偏重 > 描边细 > 色版浅 排成候选, 主徽标取第一位(最严重),
-    //   次徽标取第二位(下一个能下手处理的), 每颗都带自己的类别名。
     //   ⚠ 候选只 push 上面四种; RGB/专色/混合色 仍只出现在灰色汇总行 —— 它们不属于
     //     "油墨总量/描边/色版" 这三类可下手的问题(要不要计入得单独拍板)。
     var bCand = [];
@@ -2182,7 +1911,6 @@
     // v11.91: 四色黑排在超标之后、偏重之前 —— 它和超标常是同一批对象(总墨量 >= rbSum),
     //   但"可以直接点一下修掉"比"偏重"更该被看见。两者都命中时徽标读作
     //   "超标 N 处 · 四色黑 M 处", 正好是"超标里有 M 处是四色黑"。
-    // v11.94(审查): 单位由「个」改「处」—— 见上方四色黑块的注释(填充/描边各计一次)。
     if (rbN > 0) bCand.push(["bad", "四色黑 " + rbN + " 处"]);
     if (totalWarn > 0) bCand.push(["warn", "偏重 " + totalWarn + " 处"]);
     if (thinN > 0) bCand.push(["warn", "描边细 " + thinN + " 处"]);
@@ -2200,19 +1928,11 @@
     }
     var bChip2 = bCand.length > 1 ? chip(bCand[1][0], bCand[1][1]) : "";
     // v9.4: 叠印已独立成卡(下一张),这里不再挂 extraChip,标题也去掉"叠印"二字
-    // v11.53: 卡头按钮撤掉 —— 雪糕要的是"每块各一颗"(见 inkBlock 的第 5 参),
-    //   卡头这颗选的是四块并集, 与块内按钮语义重复且更容易"一锅端"。
-    //   ⇒ 第 7 参一律传 0(bt114 守住移除, 别又加回来)。
-    // v11.64(雪糕): 卡名带后缀 —— 这张卡管三类事(油墨总量/色版/描边), 光写"油墨"看不出描边。
-    // v11.66: 第 6 参由空串改为 bChip2(次徽标)。
-    return scanCk[4] ? card("油墨 · 描边", bLevel, bChip, bHtml, null, bChip2, 0) : "";
+    return scanCk[4] ? card("油墨 · 描边", bLevel, bChip, bHtml, null, bChip2) : "";
   }
 
   function renderCardOverprint(d, scanCk) {
     // ===== 7. 叠印 (v9.4: 依雪糕要求从油墨卡拆出, 独立成卡) =====
-    // v8.3: 叠印(文字+图形共一池)—— 计数只走"分块 + extraChip",**不并入主徽标计数**
-    //   v11.1(审查 ⑫): 这两行原在油墨卡块里, 但 v9.4 把叠印拆成独立卡后它们只被本卡使用
-    //     ⇒ 随本卡一起搬到此处(拆分 render 时才暴露出来: ovp is not defined)。
     var ovp = d.black.overprint || { count: 0, samples: [] };
     var ovpN = ovp.count || 0;
     //   ⚠ 旧 jsx(缓存里没有 white/text/path 键)一律 ||0 —— 让 undefined 参与算术会得 NaN、
@@ -2230,20 +1950,16 @@
     var ovpK100Todo = ovp.k100Todo || 0;
     // v10.35: 叠印扫描是否被配额截断 —— 截断且 count=0 时**不能**说"无叠印"
     //   (漏检报通过是印刷上最危险的假阳性)。旧 jsx 无此键 ⇒ undefined, 走 !=== true 判否。
-    // v10.36(审查 v10.35): 截断且 count>0 的两分支也要处理 —— v10.35 只补了 count=0 分支,
-    //   漏了"前 N 个已命中若干处、后面的没扫完" ⇒ 用户看到"叠印 8 处"就以为只有 8 处
-    //   (漏检报部分, 比"报无"轻但同样是失真)。徽标加 "+" 表示"至少 N", 并补一行灰字说明。
     var ovpTrunc = (ovp.truncated === true);
     var oHtml = "", oLevel = "ok", oChip = "无叠印";
+    // v12.20(雪糕): 定位按钮从卡头下移到正文 —— 两版叠印卡各一颗, 都落在各自的统计行末尾
+    //   (简洁版「共 N 处叠印 …」行尾 / 分级版「需处理叠印」行内)。无叠印则不给。
+    var oLocBtn = ovpN > 0
+      ? locBtnAt(7, "", "选中全部带叠印的对象 (锁定/隐藏的只提示位置，不改状态)") : "";
     if (ovpN > 0) {
       oLevel = "bad";
       // v10.22: 徽标并单枚(雪糕点名, 参考分级版"需处理 N · 正常 N"形态) ——
       //   "叠印 N 处" + 副徽标"白叠印 N 处" 两枚太长 ⇒ "叠印 N · 白 N" 一枚。
-      //   危害说明不丢: 卡内汇总行"白色 N"仍带 title 悬停提示。
-      // v10.36: 截断时数字加 "+" —— "叠印 8+" 一眼看出"不止这些"。
-      // v12.9: 主数补量词「处」—— 卡体写的是"共 N 处叠印", 徽标却写"叠印 N",
-      //   同一件事两种说法。副数保持「白叠印 N」不动: 那两个字是 v11.66 特意补的
-      //   (光写"白"看不出是白底叠印), 且再加一个"处"会让这枚徽标在 300px 下变挤。
       oChip = "叠印 " + ovpN + (ovpTrunc ? "+" : "") + " 处" +
         (ovpW > 0 ? " · 白叠印 " + ovpW : "");
       var oRows = (ovp.samples || []).map(function (s) {
@@ -2256,7 +1972,7 @@
         ((ovpTx || ovpPth) ? " · 文字 <b>" + ovpTx + "</b> · 图形 <b>" + ovpPth + "</b>" : "") +
         (ovpLocked > 0 ? ' · <span title="清除叠印时锁定对象默认跳过；勾选「解锁全部」可一并清除">锁定 <b class="warn-t">' + ovpLocked + "</b></span>" : "") +
         (ovpW > 0 ? ' · <span title="白色叠印后不再遮挡下层，印出来会花">白色 <b class="bad-t">' + ovpW + "</b></span>" : ""),
-        ovpN > oOut.shown ? capHint("处") : "", "over");
+        ovpN > oOut.shown ? capHint("处") : "", oLocBtn);
       oHtml += oOut.html;
       // v10.36: 截断说明 —— 放在样本之后、动作区之前(先让用户看清已找到的, 再提示还有没扫完的)
       if (ovpTrunc) {
@@ -2265,9 +1981,6 @@
       }
       // v9.7: 「其中白色叠印 N 处(…印出来会花)。」整行删除 —— 白色已并入上方标题行,
       //   危害说明移入该段的 title, 不再占用卡片高度。
-      // v9.4: 有叠印才给按钮(无叠印时按一下纯属多余)
-      // v9.5: 按钮前加「解锁全部」复选框(默认不勾) —— 勾选后清除前先解锁, 锁定对象的
-      //   叠印一并清除; 隐藏对象始终跳过。它只服务这个按钮, 故与按钮同生共死。
       oHtml += '<div class="action-row">' +
         '<div class="chk-row">' +
         '<label class="chk" title="清除前先解锁图层、对象级锁定(Ctrl+2)与锁定组；隐藏对象一律不碰"><input type="checkbox" id="chkOvpUnlock"> 解锁全部</label>' +
@@ -2286,15 +1999,14 @@
     //   **整行删掉**。点按钮弹的确认框里本来就写着同一句("隐藏对象与图层不参与叠印检查,
     //   本操作也不会改动它们"), 卡片上再留一遍属于重复, 还白占一行高度。
     //   ⚠ 口径本身没变, 仍写在确认框 + README「卡 ⑦ 叠印」里。分级版那侧同步删了。
-    // v10.22: 副徽标(第 6 参)废弃 —— 白色计数已并入主徽标("叠印 N · 白 N"), 危害说明留在汇总行 title。
     var oExtra = "";
 
     // ---------- v10.14: 分级版卡体(四分类 + 规则动作; zhiban v0.7.x 同款, 全角已转半角) ----------
     //   口径: 单黑(k100)/专色(spot)=正常; 纯白(white)/彩色(color)=需处理。
-    //   需处理 >0 才显示勾选区与按钮; 徽标「需处理 N · 正常 N」(zhiban v0.7.4 雪糕选定形态)。
-    var tClsRow = function (n, label, tip, cls) {
+    var tClsRow = function (n, label, tip, cls, extra) {
       var c = n > 0 ? cls : "dim";
-      return '<div' + (tip ? ' title="' + tip + '"' : "") + '><b class="' + c + '">' + n + '</b> 个' + label + "</div>";
+      return '<div' + (tip ? ' title="' + tip + '"' : "") + '><b class="' + c + '">' + n + '</b> 个' + label +
+        (extra || "") + "</div>";
     };
     var tHtml = "", tLevel = "ok", tChip = "无叠印";
     // v12.17(雪糕): 「还没加叠印的单黑」也算要处理 —— 否则文档里一处叠印都没有时, 分级版
@@ -2311,7 +2023,7 @@
         tClsRow(ovpSpot, "专色叠印", "专色、渐变、图案上的叠印(正常)", "good") +
         tClsRow(tNeedN, "需处理叠印",
           "近白/纯白叠印 " + ovpWCls + " 个(白色叠印后不再遮挡下层，印出来会花)；" +
-          "彩色叠印 " + ovpColor + " 个(其余 CMYK / RGB 叠印)", "bad-t") +
+          "彩色叠印 " + ovpColor + " 个(其余 CMYK / RGB 叠印)", "bad-t", oLocBtn) +
         "</div>";
       if (ovpLocked > 0) {
         tHtml += '<div class="dim">其中 <b class="warn-t">' + ovpLocked +
@@ -2363,14 +2075,9 @@
     var ovpMode = readOvpMode();   // v10.32: 统一读取口
     // ⚠ card() 写死 class="card", 两份卡需各自带 ovp-legacy / ovp-tiered 类供 CSS 切显隐;
     //   卡体内部不含该字面量, replace 首个(也唯一)开标签安全。
-    // v10.29: 卡头 seg 页签摘除(雪糕点名) —— 版本选择移到设置弹层「叠印」行卡名后;
-    //   v10.31: 卡头标题补版本后缀「叠印 · 全清理 / 叠印 · 分级版」(根据当前选择)。
-    // v11.41: 有叠印 → 两份卡的卡头都带定位按钮 (pfLocate(7) 选中全部叠印对象)。
-    //   截断且 0 命中时 ovpN=0 ⇒ 不给按钮(确实没有可选中的对象)。
-    var oLoc = ovpN > 0 ? 7 : 0;
-    var legacyCard = card("叠印 · 全清理", oLevel, oChip, oHtml, null, oExtra, oLoc)
+    var legacyCard = card("叠印 · 全清理", oLevel, oChip, oHtml, null, oExtra)
       .replace('<div class="card">', '<div class="card ovp-legacy">');
-    var tieredCard = card("叠印 · 分级版", tLevel, tChip, tHtml, null, "", oLoc)
+    var tieredCard = card("叠印 · 分级版", tLevel, tChip, tHtml, null, "")
       .replace('<div class="card">', '<div class="card ovp-tiered">');
     return scanCk[5]
       ? '<div class="ovp-dual" id="ovpDual" data-m="' + ovpMode + '">' + legacyCard + tieredCard + "</div>"
@@ -2392,9 +2099,6 @@
     if (gd) { sAnyData = true; sUnusedGd = gd.unused || 0; }
     if (pt) { sAnyData = true; sUnusedPt = pt.unused || 0; }
     // v11.39: 颜色采集失败 ⇒ 整卡改"统计失败"态。
-    //   原先 jsx 侧采集失败时三个 Scan 各自兜成 {0,0,0}, 卡⑧ 会渲染成"色板 0 / 0 / 0"
-    //   加绿标"无未使用" —— 与"文档真的很干净"完全同形, 用户无从分辨。
-    //   宁可说不出数, 也不假装 0。(只在失败路径出现, 正常运行看不到)
     if (sw && sw.usedFailed) {
       return scanCk[6]
         ? card("色板", "warn", "统计失败",
@@ -2436,8 +2140,6 @@
           '</div>';
       }
       // v11.88(雪糕): 删掉表下那两行"判定口径"说明(统计范围, 以及"颜色组一律不删")。
-      //   那两句是**口径备注**, 对"我该点哪个按钮"没有帮助 —— 表里的数字已经说完了,
-      //   却固定占掉卡片底部三行高度(300px 宽面板下这段会折成三行)。
       //   ⚠ 口径本身没改, 只是不再印在面板上: 仍写在 README「卡 ⑧ 色板」的判定行里,
       //     以及 pfSwatchScan / pfSwatchUsed / pfClearUnusedSwatchGroups 的注释里。
     } else {
@@ -2453,9 +2155,6 @@
   }
 
   // v11.16(雪糕 审查 ⑫ 同款拆分): 从 render 拆出的第 9 张卡 —— 清理。
-  //   ===== 9. 清理 =====
-  //   对照 Illustrator 自带「对象 > 路径 > 清理」的三个勾选项:
-  //   游离点 / 未上色对象 / 空文本路径。计数只报数不给样本(这三类本来就看不见)。
   //   ⚠ jsx 侧 d.cleanup 只在卡⑨开启时才存在 —— 关掉(或旧版 jsx)一律当 null,
   //     不参与任何算术(NaN 会让 if 恒假 ⇒ 静默空白)。
   function renderCardCleanup(d, scanCk) {
@@ -2464,11 +2163,6 @@
     //   cl 为 null(卡⑨关闭 / 旧版 jsx 无 cleanup 字段)时 nAll 仍是 0 ⇒ 算出 "ok"
     //   ⇒ **绿色徽标配"未检查"三个字**, 与正文自相矛盾。这正是 v10.46 审查 P2-3 给卡⑧
     //   修过的同一个坑(卡⑧已改为回落 sLevel, 卡⑨ v11.16 才加, 漏跟)。
-    //   现在徽标级别独立三态: 未检查黄 / 有命中红 / 正常绿 —— 与卡⑧、卡⑤ 口径一致。
-    // v11.66(P1/P2/P5): 三项一起改 ——
-    //   ① "3 个" -> "可清理 3 个"(原写法数字打头, 看不出这 3 个是什么);
-    //   ② ok 态 "无" -> "无需清理"(与"无叠印/无未使用"同一族);
-    //   ③ 卡片级由 warn 升 bad, 与红色徽标对齐(原先黄条配红标)。
     var cHtml = "", cLevel = "ok", cChip = "无需清理", cChipLevel = "ok", nAll = 0;
     if (cl) {
       var nStray = (cl.stray && cl.stray.count) || 0;
@@ -2483,8 +2177,12 @@
         cHtml = '无游离点、未上色对象、空文本。';
       } else {
         cLevel = "bad"; cChip = "可清理 " + nAll + " 个"; cChipLevel = "bad";
-        cHtml = '<div>游离点 <b class="warn-t">' + nStray + "</b> 个 · 未上色对象 <b class=\"warn-t\">" +
-          nUnp + "</b> 个 · 空文本 <b class=\"warn-t\">" + nTxt + "</b> 个。</div>";
+        // v12.20(雪糕): 定位按钮下移到这一行末尾(仍只在有命中时给)。
+        //   ⚠ 用 .row-head / .row-t 而非裸 <div>: 按钮要跟着文字走, 不能被 flex:1 顶到行右。
+        cHtml = '<div class="row-head has-loc"><span class="row-t">游离点 <b class="warn-t">' + nStray +
+          '</b> 个 · 未上色对象 <b class="warn-t">' + nUnp + '</b> 个 · 空文本 <b class="warn-t">' + nTxt +
+          "</b> 个。</span>" +
+          locBtnAt(9, "", "选中游离点 / 未上色对象 / 空文本 (锁定/隐藏的只提示位置，不改状态)") + "</div>";
         if ((cl.spaceOnly || 0) > 0) {
           cHtml += '<div>空文本中纯空格 <b class="warn-t">' + cl.spaceOnly + "</b> 个。</div>";
         }
@@ -2503,19 +2201,13 @@
       cChip = "未检查"; cLevel = "warn"; cChipLevel = "warn";
     }
     // v11.41: 有命中 → 卡头定位按钮 (pfLocate(9) 选中游离点/未上色/空文本，口径同 pfJunkEach)
+    // v12.20: 按钮已移进上面那行统计的末尾, 卡头不再挂。
     return scanCk[7]
-      ? card("清理", cLevel, cChip, cHtml, cChipLevel, "", nAll > 0 ? 9 : 0)
+      ? card("清理", cLevel, cChip, cHtml, cChipLevel, "")
     : "";
   }
 
   // ===== 9. 专色描边(手工陷印) =====
-  //   v11.87: zhiban v0.9.2 第⑨卡整套移植(规则/口径一字未改), 只把**卡体文案改成表格**
-  //   —— 雪糕指定照色板卡那张三列表来, 不再用一长串"某某 个"的行文:
-  //       专色      · 需加 4 · 已加 1 · 待加 3
-  //       相邻四色  · 需加 2 · 已加 0 · 待加 2
-  //   列头用「需加 / 已加 / 待加」而不是「总数 / …」: 专色的总数里含"只贴白/空白"的一批
-  //   (按规则不处理), 把它放第一列会让"6 个里已加 1、待加 2"这种账怎么算都不平。
-  //   总数改在表下那句灰字里交代(专色共 N 个, 其中 M 个只贴白/空白不处理)。
   //   ⚠ d.spotTrap 只在卡⑨开启时存在 —— 关掉(或旧版 jsx)一律当 null, 不参与任何算术
   //     (NaN 会让 if 恒假 ⇒ 静默空白, 与卡⑧/卡⑨ 同一个坑)。
   function renderCardSpotTrap(d, scanCk) {
@@ -2571,7 +2263,6 @@
           //   手动入口在 jsx(pfSpotTrapSel)与 css(.btn-row)里一并删干净, 不留死代码。
           // ⚠ 换算提示必须**短**: 卡片内容宽只有 ~240px, 一行装得下
           //   「描边宽(48) + 输入(56) + mm(26) + 提示(75) + 三个 8px 间距」= 229。
-          //   写成"外扩 = 描边宽 ÷ 2"会到 250px ⇒ 在 300px 面板里折成第二行(截图确认过)。
           tHtml += '<div class="trap-row">' +
             '<label class="trap-lb" for="inpTrapW">描边宽</label>' +
             '<input type="number" id="inpTrapW" class="th-in trap-in" min="0.01" max="10" step="0.05" value="' +
@@ -2606,8 +2297,6 @@
       }
 
       // v11.89(雪糕): 删掉卡片末尾那三行"规则 / 两条 ⚠"脚注。
-      //   规则说明不该常驻在卡片上 —— 它是"查手册时看的东西", 不是"每次扫完都要读一遍"的东西;
-      //   而它固定占掉四到六行高度, 300px 面板里这张卡本就已经很高了。
       //   ⚠ 规则与两条限制本身一个字都没变, 只是换了存放位置:
       //     规则矩阵 → README「卡 ⑨ 专色描边」的相邻关系表;
       //     整圈描边 / 包围盒近似这两个限制 → README 同节的三条 ⚠ 引用块, 以及按钮 title。
@@ -2616,21 +2305,16 @@
       tChip = "未检查";
       tLevel = "warn";
     }
-    return scanCk[8] ? card("专色描边", tLevel, tChip, tHtml, null, null, null, tTip) : "";
+    return scanCk[8] ? card("专色描边", tLevel, tChip, tHtml, null, null, tTip) : "";
   }
 
   // ===== v11.90: 卡⑩「对照」=====
   //   雪糕定的流程: 复制当前画板上的可见对象 → 栅格化 300ppi → 新建图层 → 置最顶层
   //   → 透明底 → 位置不变 → 原稿不动 → 透明度可调(默认 50%, **只在下次重建时生效**)。
-  //   卡片只做两件事: 报告"在不在 / 层里那张是什么样" + 一颗建立或重建的红按钮。
   //   ⚠ 刻意**不做**显示/隐藏、也不做删除: 显隐在 AI 图层面板里一眼可见一眼可点;
   //     而"删除"多一颗按钮就多一条手滑路径 —— 这一层删掉等于把"处理前"永久丢了。
   //   ⚠ 透明度输入框改动**不重扫、不重绘**(与卡⑨ 描边宽同一套处理): 一重扫整页刷新,
   //     输入框会失焦, 边改边看数字的体验直接崩。
-  //
-  // 🔴 v11.116: 「差异比对」**正式上线**（雪糕 2026-11-24: "卡⑩「比对变化」上线"）。
-  //   v11.113 曾整块下线(当时是"先发别人, 不想让别人看到"), 现在放回来。
-  //   开关保留不删 —— 下次要临时藏起来只改这一行, 别去动渲染分支。
   var PF_SHOW_DIFF = true;
   function renderCardSnapshot(d, scanCk) {
     var sn = d.snap || null;
@@ -2708,17 +2392,12 @@
   // v5.6/F7: 执行期间禁用按钮+显示 loading,防连点排队重复执行
   var actionBusy = false;
   // v12.6: 动作轮次号 —— 与 run() 的 scanSeq 同一套路。
-  //   为什么需要: actBegin 的 20s 超时会**故意**放开 actionBusy(v10.43, 大 PDF 不干等),
-  //   用户接着点第二个动作后, 第一个动作的迟到回调仍会调 actEnd 把第二个的锁清掉,
-  //   表现为"第二个动作还没完, 按钮就亮了 / loading 先灭了"。
-  //   有了轮次号, 回调先认领"我还是不是当前这一轮", 不是就只收自己的计时器。
   var actionSeq = 0;
 
   // v11.1(审查 ⑥): 动作执行的三段公共流程提到这里 —— 原先 execAction 与
   //   execActionMulti 各自抄了一遍"上锁 + 禁按钮 + 挂超时兜底"和"解锁 + 复按钮 + 收尾提示",
   //   共约 30 行逐字重复。v10.43 那次就只改了 execAction 的超时分支(审查 P2-a),
   //   execActionMulti 是后来照着补的 —— 两份同构代码就是两只脚踩两条船, 迟早再走散。
-  //   现在只有一处可改: actBegin(上锁) / actEnd(解锁) / actFinish(刷新+补放提示)。
   function actBegin() {
     actionBusy = true;
     $("btnRun").disabled = true;
@@ -2732,8 +2411,6 @@
       // v10.43(审查 P2-a): 超时后放开动作锁 + 恢复各卡按钮 —— 大 PDF 操作可能数分钟,
       //   期间 actionBusy 锁死、.btn-action 全禁用, 用户只能干等。放开不等于重发: 已发出的
       //   jsx 照跑, 回调到达时再收尾; 期间新点的动作排进 ExtendScript 队列依次执行。
-      //   btnRun 一并恢复(只读动作, 与 v8.6 扫描超时口径一致; 真有扫描在跑时
-      //   scanBusy 会挡下重复点击)。loading 不动 —— 操作/扫描谁在跑都该转着。
       actionBusy = false;
       $("btnRun").disabled = false;
       var btns2 = document.querySelectorAll(".btn-action");
@@ -2796,7 +2473,6 @@
   //   ⚠ 对 zhiban 原版的两处修正:
   //     ① 原版失败分支是「先 step() 后 idx=calls.length」—— step 同步执行时会
   //        把下一步也发出去, 与"任一失败即停"的注释矛盾; 先封口再收尾才是真 fail-fast。
-  //     v10.41: 原②「随动作一并禁用/恢复顶栏那枚按钮」随「全部清理」按钮一并移除。
   function execActionMulti(calls, successMsg) {
     if (actionBusy) { showNotice("上一个操作还在执行，请稍候再试。"); return; }   // v11.39
     if (!calls || !calls.length) return;
@@ -2930,14 +2606,11 @@
   //   叠印规则/删隐藏/清未用色板)在确认框**开着**时, 用户完全可能在 Illustrator 里切到
   //   另一份文档(切文档不关面板 DOM)。确认框一旦点"确定", jsx 侧一律改 app.activeDocument
   //   ⇒ 改的是**切过去的那份**, 与用户看着确认框时脑中的文档不是同一份。
-  //   包一层 guard: 执行前同步探一次 pfDocKey, 与上次渲染记录的 lastDocKey 不一致就直接
-  //   取消并报错。代价 = 每次执行多一次跨桥(几十毫秒, 用户无感)。
   //   ⚠ 首轮尚未渲染(lastDocKey 为 null, 例如面板刚开、还没扫过)时**放行** —— 此时探到的
   //   key 反过来作为基准, 不能因为"没有基准"就把用户的操作挡掉。
   //   ⚠ 误拦场景(v11.33 起**不再存在**): 原先"切到 B 自动重扫 → 又切回 A → 防抖未结束就点
   //   按钮"会探到 A 与 lastDocKey=B 不符而取消。v11.33 移除焦点自动重扫后, lastDocKey 只在
   //   run() 里刷新, 故只有"切了文档又没重新检查就动按钮"这一种情况会被拦 —— 正是要拦的。
-  //   方向仍是"宁可误拦, 不可误改"(再点一次即可)。
   function docGuard(runAction) {
     execJsx("pfDocKey();", function (d) {
       if (!d || !d.ok || !d.key) { if (runAction) runAction(); return; }  // 探针失败: 不阻断业务
@@ -3020,11 +2693,8 @@
   }
 
   // v9.4: 一键清除叠印 —— 只关叠印属性,不动图层/对象状态;锁定与隐藏的跳过并如实报数。
-  // v9.5: 加「解锁全部」复选框 —— 勾选后先解锁再清(锁定对象也能清), 隐藏对象始终不碰。
   //   ⚠ 文案没说"不可撤销": 转曲/嵌入是真的不可逆,而这个只是翻属性,撤销粒度我没验证过,
   //     不写死。要统一成"不可撤销"随时说。
-  // v9.9: 文案统一 —— 全角()→ 半角()、"(Ctrl+2 / 锁定组)"→"(Ctrl+2/锁定组)"(与转曲弹窗一致),
-  //   并补第三参标题"确认清除叠印"。
   function onOvpClear() {
     var uAll = CHK_OVP_UNLOCK;
     customConfirm("将关闭文档中全部叠印(文字与图形、填充与描边)。" +
@@ -3109,10 +2779,6 @@
   function onDelHidden() {
     // v11.94(审查): 补一句符号定义的说明 —— pfDeleteHidden 会下钻**可见符号实例的定义源**
     //   删掉里面的隐藏对象(卡② 的隐藏计数本来就含这部分, 不删就会"报 N 删 M")。
-    //   但那个删除是**定义级**的: 一次 remove 影响该符号的所有实例, 用户从对话框里
-    //   完全看不出来。jsx 侧 v10.46 的注释一直写着"确认框文案已说明", 实际文案里没有
-    //   这句 —— 注释领先于实现。这里补上, 让两处对齐。
-    // v11.104: 报数量 —— 不可逆删除, 点之前最该知道"删几个"。数字来自上一轮扫描。
     var nHidDel = 0;
     try { nHidDel = (LAST_SCAN && LAST_SCAN.hidden && LAST_SCAN.hidden.itemCount) || 0; } catch (eHN) {}
     customConfirm("将删除可见图层内的" + (nHidDel > 0 ? nHidDel + " 个" : "") + "隐藏对象(隐藏组、Ctrl+3 隐藏的对象)。\n" +
@@ -3282,22 +2948,10 @@
   //   ⚠ 透明度取的是**输入框落盘的当前值**, 不是"上次建立时用的值" —— 雪糕选的就是
   //     "改了数字, 下次重建才生效", 所以这里必须读 snapOp()。
   //   ⚠ 重建会**先删旧层再建**: 这一步不可逆, 确认框里必须写明白(旧的那张处理前图会没)。
-  // ---------- v11.105: 对照差分 ----------
-  //   流程: jsx 导出两张 PNG(当前版面 / 对照图) → 面板 canvas 逐像素比 →
-  //         把差异矩形交回 jsx 画红框。
-  //   为什么像素比对面板侧做: ExtendScript 没有像素 API(RasterItem 读不到像素),
-  //   而 PNG 是 zlib 压缩的, 在 ES3 里解压又慢又得手写 inflate。
   //   面板本身就是 Chromium: <img>+<canvas> 原生解码, 逐像素是毫秒级。
   // v11.106: 传 0 ⇒ 由 jsx 自动对齐「对照图的原生 ppi」(300), 不再拍 250%。
-  //   250% 那次是 180ppi, 对照图会被下采样一遍, 而当前版面是直接按 180ppi 渲染的
-  //   ⇒ 两条采样路径, 边缘天然差一两个像素 ⇒ 满屏假框(雪糕反馈的"没改也圈")。
   var DIFF_SCALE = 0;
   // v11.108: 判定参数改成**三档预设**, 卡片上直接切, 不用改代码。
-  //   每一档 = [单通道差值阈值, 4×4 块内至少几个像素变, 连通块至少多少块]
-  //     th   ↑ = 更钝(要求差得更多才算变)
-  //     hit  ↑ = 更钝(一个块里要更多像素变化才算这个块变了)
-  //     minb ↑ = 更钝(更小的碎块直接丢掉)
-  //   "少圈"是给"污点多、只想看大改"的稿子用的; "多圈"是给"细微挪动也要抓"的。
   var DIFF_PRESETS = [
     { th: 40, hit: 3, minb: 6 },   // 0 少圈(严格判定)
     { th: 26, hit: 1, minb: 2 },   // 1 标准 ← 出厂默认(v12.5 放宽, 见下)
@@ -3305,23 +2959,10 @@
   ];
   var DIFF_ERODE = true;     // 1 像素腐蚀, 抹掉单像素毛刺
   // v11.109: 「忽略细边」—— 腐蚀跑**两遍**。
-  //   为什么需要: 本面板自己给专色加的那条 0.2mm 描边, 等于把轮廓往外推 0.1mm。
-  //   300ppi 下那是 1.18 像素, 再加上抗锯齿的过渡带, 实际形成 2~4 像素宽的一圈"变化环" ——
-  //   环本身很细, 但**沿形状绕一圈**, 连通块特别大, 最小块门槛拦不住, 于是一圈一圈地被框出来。
-  //   腐蚀一遍能吃掉 1~2 像素的带, 两遍才能吃掉 3~4 像素 ⇒ 勾上这个开关就不圈描边了。
   //   代价(必须说清): 真正的细微改动(同样 ≤3~4 像素宽)也会被一并忽略。
   var DIFF_EDGE = false;
   try { if (localStorage.getItem("pf_diffEdge") === "1") DIFF_EDGE = true; } catch (eEdge) {}
   // v11.110: 碎框合并距离(mm)。
-  //   一个文字块被挪动时, 像素差分只会圈出"旧位置和新位置没重叠的那几条边摆" ——
-  //   同一个字上能散出好几个小框。那在工艺上没意义: 用户要的是"这块动过"。
-  //   ⇒ 把**同一行/同一列上相邻**、间距小于这个值的框并成一个大框。
-  // v12.5(雪糕实测反馈, 改为 0 = 默认不合并):
-  //   6mm 在 300ppi 下是 71px, 而合并判据是"纵向重叠 > 较矮那个的一半" ⇒ 同一行文字
-  //   **天然全部满足**, 于是一行字被连锁并成一个外接矩形, 把中间没变的部分也框进去。
-  //   雪糕的原话: "整个框起来了, 不一样的地方没有框" —— 大框反而把真实位置淹没了。
-  //   现在默认 0: 每处差异独立成框, 绝不整块框住。想聚合的人调「少圈」档即可
-  //   (那一档 th 40 + hit 3 + minb 6, 本身就会把碎点滤掉一大半)。
   //   ⚠ 别再改回 6: 合并用的是 union box(外接矩形), 天然覆盖中间空白, 与"指出哪儿变了"
   //     这个目的直接冲突。
   var DIFF_MERGE_MM = 0;
@@ -3354,17 +2995,6 @@
 
   // 两张同尺寸图 → 差异矩形列表(文档坐标字符串 "l,t,w,h;...")
   //
-  // v11.107: 关键改动 —— 判定从"这一个像素不一样"改成"**邻域里都找不到一样的**"。
-  //   为什么: 对照图是 300ppi 位图, 导出的当前版面是按画板(而不是按那张图)对齐像素网格的,
-  //   两者的像素相位差一点点(5mm 外扩 = 59.06px, 那个 .06 就够)。于是**每一条高对比度的边**
-  //   都会整体错开零点几个像素 —— 腐蚀对付不了(它不是单像素细线, 是整条边偏移),
-  //   结果就是黑字压在橙底上, 字里全是小框(雪糕截图那个样子)。
-  //   现在: 严格判定为"变了"的像素, 还要确认 **A 的 ±1 邻域在 B 里找不到同色**、
-  //   **B 的 ±1 邻域在 A 里也找不到同色**, 才算真变化。亚像素错位被这个容差吃掉,
-  //   真正挪动/增删的内容(至少几个像素宽)依然会被抓到。
-  //
-  //   分带处理(256 行 + 上下各 1 行余量): 邻域要跨行读取, 所以切片比目标带多两行;
-  //   峰值内存约 5MB(A4@300ppi), 不分带的话两张整图 ImageData 要 70MB。
   function pxDiff(d, i, e, j, T) {
     return Math.abs(d[i] - e[j]) > T ||
            Math.abs(d[i + 1] - e[j + 1]) > T ||
@@ -3395,7 +3025,6 @@
   }
 
   // v11.110: 把"同一行/同一列上挨得近"的矩形并起来, 直到不再变化。
-  //   矩形用 [l, t, w, h](AI 坐标, y 向上 ⇒ 下边 = t - h)。
   //   判据(两条满足其一):
   //     · 纵向重叠 > 较矮那个的一半 且 水平间隙 <= gap  ⇒ 同一行相邻
   //     · 横向重叠 > 较窄那个的一半 且 垂直间隙 <= gap  ⇒ 同一列相邻
@@ -3661,7 +3290,6 @@
   }
 
   // 事件委托: 处理动态生成的按钮
-  // v12.4: 耗时行的展开/收起 —— 鼠标点击与键盘回车/空格共用这一段。
   //   ⚠ 状态存 data-pf-open（"0"/"1"），不靠 classList —— 假 DOM 节点未必有 classList。
   //   ⚠ 明细节点用 nextElementSibling 取，不用 querySelector（理由见调用处注释）。
   function toggleMsDetail(box) {
@@ -3669,7 +3297,7 @@
     var det = box.nextElementSibling;
     open = !open;
     box.setAttribute("data-pf-open", open ? "1" : "0");
-    box.setAttribute("title", open ? "点击收起" : "点击展开各段耗时");
+    box.setAttribute("title", open ? "点击收起" : "点击展开路径与各段耗时");
     if (det && det.getAttribute && det.getAttribute("class")) { /* 真 DOM: 走下一行的样式 */ }
     if (det) {
       if (open) det.removeAttribute("hidden");
@@ -3693,13 +3321,11 @@
     // v11.78(雪糕真机: "最右边的按钮按下去没反应"): 展开箭头是纯 SVG 按钮,
     //   点中 <svg>/<polyline> 时 e.target 不是 button; 且 data-pf-expand 曾是
     //   **无值属性**, getAttribute 返回 "", 拿它当布尔恒假 ⇒ 从不触发。
-    //   ⇒ closest 向上找控件 + 判 !== null, 两条路都不依赖属性有没有值。
     var expBtn = (t && t.closest) ? t.closest("[data-pf-expand]") : null;
     if (!expBtn && t && t.getAttribute && t.getAttribute("data-pf-expand") !== null) expBtn = t;
     // v12.4: 页脚「耗时 → 各段明细」点击展开/收起。
     //   ⚠ 这段注释里**不能写出上方的展开箭头属性名** —— bt136 是按"回调源码里是否含
     //     该属性名"来认那个 click 回调的; 这里多写一次就会让它认成两个回调、跑两遍而误判。
-    //     所以判断只用 getAttribute 认自己, 不参与上面的 closest 链。
     //   ⚠ 用 getAttribute 逐层向上找而**不是 closest("[data-pf-ms]")** —— bt136 的假节点
     //     closest() 对任何选择器都返回它自己, 用 closest 会把展开箭头误认成耗时行、提前
     //     return, 导致 onExpandToggle 不再执行。所以这里自己走 parentNode 链。
@@ -3727,7 +3353,6 @@
     //   ⚠ 按钮内是 <svg>, 点击时 e.target 可能是它或 <path> ——
     //   靠 CSS 的 pointer-events:none 让 target 恒落在 button 上; 这里仍按
     //   data-locate **属性**取卡号, 不依赖 t.id, 少一层脆弱假设。
-    //   v11.53: 卡⑥ 的块内按钮额外带 data-sub(该块类型), 无 sub 时按旧口径传空。
     else if (t && t.getAttribute && t.getAttribute("data-locate"))
       onLocate(parseInt(t.getAttribute("data-locate"), 10),
                t.getAttribute("data-sub") || "");
@@ -3738,18 +3363,12 @@
              t.parentNode && t.parentNode.classList &&
              t.parentNode.classList.contains("ovp-seg")) {
       // v10.34: 叠印滑块在 <label class="set-ck"> 之内(v10.31 雪糕点名"挂到叠印文案后面")。
-      //   HTML 规范: 点 label 内**任何**位置都会激活其关联 checkbox ⇒ 点滑块会连带切换
-      //   "叠印"行的勾选(雪糕截图)。label 的转发属**默认行为**, preventDefault 即可拦住,
-      //   不必把滑块搬出 label(那样要重排 CSS 间距)。
       e.preventDefault();
       setOvpMode(t.getAttribute("data-m"));
     }
   });
 
   // ---------- 启动 ----------
-  // v11.39: 只在 DOMContentLoaded 上挂一次是不够的 —— 若本脚本在 DOM 已就绪
-  //   **之后**才注入(CEP 某些版本的热重载、或将来改成 defer/动态加载), DOMContentLoaded
-  //   早已派发过, 启动函数永不执行 ⇒ 面板空白、且没有任何报错。补一个 readyState 判断。
   function bootPanel() {
     // v8.0: 必须包一层 —— 若直接把 run 当监听器,浏览器会把 click 事件对象传进第 1 参(keepNotice),
     //       事件对象恒为真 ⇒ 手动点"开始检查"也会保留旧提示(不再是"清残留"语义)
@@ -3759,8 +3378,6 @@
     //   ① 打开面板时的自动首扫 `if (inCEP()) run();` —— 面板一开就白付一次全量扫描;
     //   ② 获得焦点时的"切了文档就自动重扫"(v5.6 体验①) —— 连同 v10.28 防抖、v11.31 三处
     //      actionBusy 避让一起删掉(那三项的存在意义就是服务于这条自动扫描)。
-    //   安全兜底仍在: 动作入口的 docGuard 会比对 currentDoc 与 lastDocKey, 切换过文档就直接
-    //   拦下并提示重新检查 —— 不会出现"看着 A 的结果、对 B 执行破坏性动作"。
     //   ⚠ 别再加回来: 几千条路径的稿上一次扫描 500ms+, 什么时候扫由用户按按钮决定。
   }
   var booted = false;

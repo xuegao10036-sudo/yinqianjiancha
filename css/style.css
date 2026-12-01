@@ -6,20 +6,12 @@ body {
   font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
   font-size: 12px;
   /* v8.9: 三处底色依参考图重配 —— 页/面板底、卡片底、卡片头; 顶部栏与滚动条共用同一批色值,
-     一并跟随(否则会出现明显色差层)。
-     v10.48(雪糕定, 方案 B-1): 页底 -> #000(卡片统一单色 #1b1b1b 后, 靠更黑的页底把卡片衬出来);
-     卡片底与卡头统一 #1b1b1b(卡头以 1px 内阴影分隔)。
-     v10.50(雪糕定): 顶栏底色 #1b1b1b -> #000, 与页底同色 —— 顶栏不再跟随卡片层。
-       底边 1px #3a3a3a 保留: 它是 fixed 顶栏与滚动内容的分界, 且在盒模型里占 1px,
-       顶栏高度恒 58px ⇒ body 的 padding-top:58px 占位不受影响。
-     同批跟随改 #000 的四处: body 页底 / .modal 弹窗底 / 滚动条槽 / 滚动条槽描边与角。 */
+     一并跟随(否则会出现明显色差层)。 */
   background: #000;
   color: #eeeeee;
   overflow-x: hidden;
   overflow-y: scroll;
   /* v10.45: 顶栏改 fixed 后, body 顶部留出等高占位, 否则首屏内容被顶栏盖住。
-     61px = 无头实测 .topbar 高度(顶栏 flex 不换行 ⇒ 与面板宽度无关, 恒定值)。
-     v11.2: 58 -> 61 —— 顶栏按钮统一 40px 高后(原 37), 顶栏 = 10 + 40 + 10 + 1px 底边线。
      ⚠ 两者必须成对改: 只改按钮不改这里 ⇒ 首屏被顶栏压住 3px。 */
   padding-top: 61px;
   /* v11.80(雪糕): 「开始检查」按下去后, 顶栏按钮会左移 10px。
@@ -27,9 +19,7 @@ body {
      跟着缩, 右侧按钮右缘从 x285 挪到 x275。
      ⚠ v10.11e 加的 scrollbar-gutter: stable 与自定义 ::-webkit-scrollbar 并存时
        **实测不生效**(2026-11-05 无头 Chrome 8 组 iframe 量测: 删掉它, 短/长两态
-       仍是 285/275)。保留它只作未来兼容, 不指望它防跳。
-     正解: overflow-y: scroll 让 10px 槽位常驻 ⇒ 短/长两态按钮右缘都恒为 275,
-     且与卡片右外沿(同样缩到 290 再留 15px)保持对齐。 */
+       仍是 285/275)。保留它只作未来兼容, 不指望它防跳。 */
   scrollbar-gutter: stable;
   user-select: text;
 }
@@ -55,7 +45,6 @@ button, input { font-family: inherit; }
    ⚠ 根因: CEP 内核下 body 充当滚动容器时(html,body{height:100%} + body 的 overflow-y:auto),
    sticky 找不到滚动祖先 ⇒ 退化成普通流, 整条顶栏随内容一起滚走(雪糕反馈"下滑时顶栏消失";
    标准 Chrome 两组实测均正常 ⇒ 属 CEP 兼容差异, 非写法错误)。
-   改固定定位: 相对视口, 不依赖滚动祖先识别; 与 .modal-mask 同族(后者在 CEP 中一直正常)。
    ⚠ 配套: body 已加 padding-top 占位, 两者必须成对改动。 */
 .topbar {
   display: flex;
@@ -85,8 +74,6 @@ button, input { font-family: inherit; }
 
 /* v11.13(雪糕选定方案 B「石墨深灰」): 底 #2c2c2e / hover #3a3a3a / 文字 #f0f0f0 /
    disabled #232325 —— 禁用必须比常态更暗, 否则"禁用"看着比"能点"还醒目。
-   v11.59(雪糕给截图指定): 改成"描边胶囊" —— 底色压暗一档 + 一圈 1px 亮描边,
-     常态 底 #212121 / 边 #424242; 悬停 底 #2f2f2f / 边 #4e4e4e。
      ⚠ 规律: 描边恒比底色亮 **32 级**(0x42-0x21 = 33 / 0x4e-0x2f = 31), 改色时别破这层关系,
        否则悬停时会看着"底和边各跳各的"。
      ⚠ 截图实测按钮 **45px 高**(胶囊圆头 = 高度一半), 但站内口径锁 40px ⇒ **只取配色与描边,
@@ -124,7 +111,10 @@ button, input { font-family: inherit; }
    **比常态更亮**, 违反 v11.13「禁用必须比常态更暗」; 描边同步压到 #2e2e30(比常态暗一档)。 */
 .btn:disabled { background: #1a1a1c; box-shadow: inset 0 0 0 1px #2e2e30; cursor: default; }
 
-/* 卡片内的一键操作按钮: 红色、放大 */
+/* 卡片内的一键操作按钮: v12.26(雪糕) —— 与弹窗确认键统一成**实底红 + 白字**。
+   ⚠ 只压颜色, 不动几何: padding/line-height/width/圆角全保留, 40px 全宽胶囊不变。
+   ⚠ 描边退场 —— v12.21 用 inset 阴影当边框(#5c2722), 实底红不需要边框;
+     inset 不占盒模型, 删掉高度仍是 40px(真 border 会顶到 42px, 见 .btn 的 v11.59 注)。 */
 .btn-action {
   background: #d33;
   color: #fff;
@@ -143,8 +133,16 @@ button, input { font-family: inherit; }
   cursor: pointer;
   width: 100%;
 }
-.btn-action:hover { background: #e64444; }
-.btn-action:disabled { background: #777; cursor: default; }
+.btn-action:hover {
+  background: #e64444;
+  color: #fff;
+}
+.btn-action:disabled {
+  background: #232325;
+  color: #777;
+  box-shadow: none;
+  cursor: default;
+}
 
 
 .action-row { margin-top: 8px; }
@@ -253,7 +251,6 @@ label.chk input[type="checkbox"] {
   max-width: 86%;
   /* v11.90: 设置弹层的行数随卡片数增长(十卡 = 10 行开关 + 8 行阈值), 面板高度不足时
      .modal-mask 是 flex 居中且没有 overflow ⇒ 上下两端会被直接裁掉, 用户看不到"确认"。
-     这里给弹层自己一条上限 + 内部滚动: 内容再多也只是弹层内滚, 不会顶出视口。
      ⚠ 只影响"超高"这一种情况 —— 普通确认框(两三行)永远碰不到这条。 */
   max-height: calc(100% - 24px);
   overflow-y: auto;
@@ -261,14 +258,14 @@ label.chk input[type="checkbox"] {
 }
 .modal-title {
   color: #eeeeee;
-  /* v10.3: 16 -> 15px, 与弹层正文/按钮同档(16px 是全站唯一一例) */
-  font-size: 15px;
+  /* v10.3: 16 -> 15px; v12.19: 15 -> 14px(全站只留 11/12/14 三档) */
+  font-size: 14px;
   font-weight: 600;
   margin-bottom: 10px;
 }
 .modal-msg {
   color: #d6d6d6;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.7;
   margin-bottom: 15px;
   white-space: pre-line;
@@ -284,7 +281,9 @@ label.chk input[type="checkbox"] {
   border-radius: 999px; /* v9.0: 方案 C —— 三族按钮统一胶囊 */
   cursor: pointer;
   padding: 10px 28px;
-  font-size: 15px;
+  font-size: 14px;
+  /* v12.19: 15 -> 14 后 normal 行高约 19 ⇒ 按钮会矮 1px; 显式锁 20 保住 40px */
+  line-height: 20px;
   font-weight: 600;
 }
 /* v10.59(雪糕定): 确认框的两颗按钮原先只靠 padding 包住「取消 / 确定」两个字, 在弹窗里显得
@@ -292,37 +291,29 @@ label.chk input[type="checkbox"] {
    ⚠ 作用域限定确认框 —— 设置弹层(.set-modal)是三颗 + .set-gap 撑开, 不能一起改。
    ⚠ 这里**不写 border-radius** —— 沿用 .modal-btn 的 999px, 免得 v9.0 那条按 `.modal-btn {`
      取块的圆角断言先命中本块。(新块特指度高, 其余属性照常覆盖。)
-   v11.2(雪糕定): 全站胶囊按钮统一 40px 高 ⇒ 删掉这里原写的 `line-height: 24px`。
-     那一行是 v10.59 为了把两颗顶到 44px(= .btn-action 当时的高度)才加的; 现在目标变成 40,
-     直接回到 `.modal-btn` 本体的 padding:10 + 行高 normal(15px 字号 ⇒ 20) = 40 ——
-     与设置弹层那三颗**同一套算法**, 两类弹窗的按钮从此等高, 不再一个 44 一个 40。 */
+   v11.2(雪糕定): 全站胶囊按钮统一 40px 高 ⇒ 删掉这里原写的 `line-height: 24px`。 */
 .modal:not(.set-modal) .modal-btn {
   flex: 1 1 0;
   padding: 10px 20px;
 }
+/* v12.25(雪糕): 弹窗按钮**回到实底红 + 白字** —— "还是改成之前的红底白字吧"。
+   ⚠ 这是**撤回**, 不是新方案: 除色值外一个字没动(40px / 等宽 / 胶囊圆角照旧)。
+   ⚠ 卡内 .btn-action 也正是 v12.26 被拉齐的对象 —— 雪糕那句"外面的一键转曲 也是红底白字"
+     把这条"弹窗键与一键键长得不一样"的旧口径推翻了, 两族现在同值(见文件上方 .btn-action 块)。 */
 .modal-cancel { background: #3a3a3a; color: #eeeeee; }
 .modal-cancel:hover { background: #4a4a4a; }
 .modal-ok { background: #d33; color: #fff; }
 .modal-ok:hover { background: #e64444; }
 /* v10.1: 设置弹层的「重置默认」—— 当初用更暗的中性灰 #2c2c2e + 灰字 #b8b8b8,
-   刻意压低、"不去抢「确认」的红色"。
-   v11.13(雪糕): 改为与旁边的「关闭」(.modal-cancel) **完全一致** —— 底色 #3a3a3a、
-   字色 #e6e6e6、hover #4a4a4a; 字号 15px / 字重 600 沿用 .modal-btn 基类(本来就没覆盖过)。
-   内距 16 一并删掉 —— 早已被 `.set-modal .modal-btns .modal-btn` 的 `10px 6px` 覆盖,
-   留着只会让人误以为三颗内距不同。 */
+   刻意压低、"不去抢「确认」的红色"。 */
 .modal-reset { background: #3a3a3a; color: #eeeeee; }
 .modal-reset:hover { background: #4a4a4a; }
 /* 弹性空隙: 把「重置默认」顶到左边, 关闭/确认留在右边 */
 .set-gap { flex: 1 1 auto; }
 /* v11.5(雪糕定): 设置弹层底部三颗改**等宽铺满** —— 原先靠 .set-gap 把「重置默认」顶到左边、
    关闭/确认挤在右侧, 三颗宽度还不一致(重置默认内距 16, 另两颗 28)。
-   现在与确认框同一套算法: flex:1 1 0 各占三分之一, 横向拉满弹窗。
    ⚠ padding 收成 10px 10px —— 弹窗最窄 320(内容宽 280), 三颗若各含 40px 内距会超宽换行;
      收到 20px 内距后单颗最小 80(四字 60 + 20), 480+两道 20px 缝 = 260 < 280, 稳。
-   高度仍 40(= .modal-btn 的 10 + 行高 normal 20 + 10), 与全站胶囊一致, 不动行高。
-   v11.10(雪糕): 弹窗宽 348 -> 300 后单颗只剩 79(内容宽 258 - 缝 20, 三等分),
-     内距 10px 时内容区 59 < "重置默认"四字 60 => 按钮换行、整排从 40 高变 60 高。
-     内距收到 6px, 内容区 67, 余 7px —— 面板 360 时稳定单行。
    ⚠ **不**加 white-space:nowrap: 面板最小可缩到 260(manifest MinSize), 那时弹层被
      max-width:86% 压到 223, 单颗只剩 53, nowrap 会让按钮的 min-content 撑成 72 并溢出胶囊;
      宁可窄到 325 以下时退回两行, 也不让文字跑出边框。 */
@@ -333,8 +324,6 @@ label.chk input[type="checkbox"] {
 /* 三颗等宽后空隙已无作用(留着会把等宽分配挤偏), 本弹层内直接隐藏。 */
 .set-modal .set-gap { display: none; }
 /* v11.37(雪糕): 设置弹层标题补左右 10px。
-   v11.1 ③ 只给 .set-sub / .set-hint 补了 10px 去对齐复选框行, 漏了标题 ——
-   于是「设置」二字(21)比下方说明行 / 复选框行(31)左出 10px, 实测肉眼可见。
    ⚠ 必须限定 .set-modal: 确认框的 .modal-msg 没有左右内距, 全局给 .modal-title
      加 padding 会让标题(31)与正文(21)错开, 把好的那个改坏。 */
 .set-modal .modal-title { padding: 0 10px; }
@@ -348,9 +337,7 @@ label.chk input[type="checkbox"] {
   border: none;
   border-radius: 999px;
   /* v11.2: 32x32 -> 40x40 —— 全站胶囊按钮统一 40px 后, 顶栏右侧这颗齿轮如果还留 32,
-     会和旁边 40px 的「开始检查」上沿差 4px、下沿差 4px, 一排看过去明显不齐。
-     改 40 后两者同高同排(顶栏 = 10 + 40 + 10 + 1px 底边线 = 61px)。
-     图标本身在 index.html 内联 SVG 上写死 15, 本轮同步提到 16 免得 40px 方块里显小。 */
+     会和旁边 40px 的「开始检查」上沿差 4px、下沿差 4px, 一排看过去明显不齐。 */
   width: 40px; height: 40px;
   padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
@@ -388,9 +375,6 @@ label.chk input[type="checkbox"] {
   border-radius: 6px; cursor: grab; color: #9c9c9c; /* v10.3: 5 -> 6px 并入小圆角档 */
 }
 /* v10.2: 抓手改成雪糕给的形状 —— 圆点阵列。
-   v11.8(雪糕): 4 列 × 2 行(8 点) 改 **2 列 × 3 行(6 点)**, 点直径 +10%
-   (1.15 -> 1.27px 半径, 即 2.3 -> 2.54px), 格距仍 4px ⇒ 6px × 12px 的竖六点。
-   做法: 一颗圆点用 radial-gradient 画, background-size 4px×4px 平铺。
    ⚠ 用 currentColor 而不是写死灰色, 这样 .grip:hover 的 color 才真的作用到点上。 */
 .grip::before {
   content: ""; flex: none;
@@ -442,8 +426,7 @@ label.chk input[type="checkbox"] {
 /* v11.1: 同 .set-sub, 补左右 10px —— 与 .th-row / .set-row 的左右内边距对齐 */
 /* v12.15: ⚠ 设置弹层里那句「改动后点「确认」保存，点「关闭」放弃」已按雪糕要求删掉，
    本类目前**没有使用者**。规则仍然留着 —— 它是「弹层内文字左沿要对齐复选框」这条基准的
-   落地（bt62 / bt98 都把这里的 padding: 0 10px 当基准断言），删了会让那两条失去锚点。
-   将来若弹层要加说明文字，直接用它即可，别新造一个类。 */
+   落地（bt62 / bt98 都把这里的 padding: 0 10px 当基准断言），删了会让那两条失去锚点。 */
 .set-hint { color: #9c9c9c; font-size: 11px; margin-bottom: 15px; padding: 0 10px; }
 
 /* v10.0: 已关闭的占位卡 —— 整卡降透明度、标题转灰、徽标用中性灰 */
@@ -455,11 +438,9 @@ label.chk input[type="checkbox"] {
    比顶栏按钮 / 页脚各多探出 2px(实测)。 */
 /* v10.55(雪糕定): 面板**横向留白统一 14px** —— 顶栏 .topbar、页脚 .foot、卡片区外沿 .results、
    卡片内 .card-head / .card-body 全为 14px(原 12 / 12 / 12 / 10 / 10)。
-   起因: 卡片圆角是 12px, 而内容只留 10px, 文字与徽标比圆角还贴边, 看着挤。
    ⚠ 只动横向: 各块竖向内边距一律未变 ⇒ 顶栏仍 58px、卡头仍 37px、页脚行数不变。
    ⚠ 卡片因此窄 4px(两侧各少 2) ⇒ 窄面板(260/300px)下长行会更早换行, 卡高可能微增。 
-   v10.57(雪糕定): 五处横向 14 -> **15px**(顶栏/卡片区/页脚/卡头/卡体一起动) —— 雪糕要卡片内"上下左右都 15", 而卡片内一改就跟顶栏/页脚外沿差 1px ⇒ 外沿一并对齐 15(保住 v10.55 的"外沿齐")。
-   ⚠ 顶栏高仍 58px、卡头仍 37px(竖向未动); 代价: 卡片可用宽 736 -> 734px。*/
+   ⚠ 顶栏高仍 58px、卡头仍 37px(竖向未动); 代价: 卡片可用宽 736 -> 734px。 */
 .results { padding: 10px 15px 6px; }
 
 .card {
@@ -468,7 +449,6 @@ label.chk input[type="checkbox"] {
   /* v9.0: 卡片圆角 5px -> 12px(方案 C「全面胶囊」) */
   /* v10.58: 12px -> 15px —— 与卡片内四边留白 15px(v10.57)齐平。内容退到 15px 而圆角只有 12px 时,
      四角会出现"直角内胆"(内容边比弧线起弧点更靠内); 圆角跟到 15px 即齐平。
-     同档一起改的还有 .notice / .error / .modal(拆开会重新引入 v9.1 收掉的"两种圆角语言")。
      ⚠ .chip 仍 10px(仅 ~21px 高, 10px 已是胶囊形)、按钮族仍 999px。圆角不参与盒模型 ⇒ 零几何位移。 */
   border-radius: 15px;
   margin-bottom: 10px;
@@ -479,9 +459,6 @@ label.chk input[type="checkbox"] {
   align-items: center;
   justify-content: space-between;
   /* v11.38(雪糕): 8/8 -> 10/6。上下**和仍是 16** ⇒ 卡头恒 37px、九张卡零位移。
-     动机: 用 Range 量墨迹发现「上沿→标题 9 / 标题→首块 17~18 / 末块→下沿 12」——
-     中间比上下大近一倍, 看着标题离内容远、又贴着卡片上沿。
-     抬上内距 2px 让标题离上沿 11, 收下内距 2px 把标题与内容拉到 11。
      ⚠ 6 档(2/6/8/10/15/20)内要和为 16 只有 8/8、6/10、10/6 三种; 6/10 是反方向
        (标题更贴上沿); 12px 已在 v11.28 从白名单删掉, 用不了。 */
   padding: 10px 15px 6px;
@@ -489,8 +466,11 @@ label.chk input[type="checkbox"] {
   /* 卡头与卡体同色, 无内阴影分隔线 —— 分块只靠 10px 卡片间距。
      ⚠ 不加 border: 会让卡头 37 -> 38px(项目要求卡头零位移)。
      标题 14px; 卡头高 37px = 10 + 徽标 21 + 6, **由徽标决定**, 字号不参与 ⇒ 改字号零位移。 */
-  font-weight: 600;
+  /* v12.19(雪糕): 卡头 600 -> 700 + 纯白, 与正文(降到 #d6d6d6)拉开层级。
+     ⚠ 雅黑只有 Regular/Bold 两档, 600 本来就会匹配到 Bold; 视觉差异主要来自颜色。 */
+  font-weight: 700;
   font-size: 14px;
+  color: #ffffff;
 }
 /* v11.66(雪糕选 B / P6): 卡头放不下时的兜底 —— 只改"能不能收", 不动任何间距数值。
    ① .chips 由 flex-shrink:0 改为 1 + min-width:0: 允许徽标这一块**收缩**;
@@ -504,41 +484,15 @@ label.chk input[type="checkbox"] {
    ⚠ 上下内距与边框不动 ⇒ 徽标高仍 21、卡头仍 37px。 */
 .card-head .chips { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 1; min-width: 0; }
 .card-head .chips > .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* v11.41: 卡头定位按钮。几何约束: 21×21 与 .chip 同高(11px 行 + 2×2 内距 + 2×1 边框)
-   ⇒ 卡头内容高仍是 21, .card-head 恒 37px, 九卡零位移。
-   ⚠ 不要再往上加 margin/padding —— 一旦超过 21 就会把卡头顶开。
-   ⚠ svg 必须 pointer-events:none: 委托里靠 data-locate 识别, 点中 <path> 就认不到了。
-   配色: 灰字 #9c9c9c, hover 提亮到白 + 深灰底, 与顶栏按钮同一套反馈。 */
-.card-locate {
-  width: 21px;
-  height: 21px;
-  flex: 0 0 21px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: #9c9c9c;
-  cursor: pointer;
-}
-/* v11.65(雪糕): "去掉鼠标放上去会显示底部的圆圈" —— hover 不再铺背景色, 只提亮图标。
-   ⚠ :active 同款改掉: 它原本也是"一圈深灰底", 与 hover 的圆圈是同一个观感问题。
-   ⚠ 按钮盒子(21×21)与其中的 svg 尺寸无关 —— 去掉背景不影响卡头 37px。 */
-.card-locate:hover { color: #ffffff; }
-.card-locate:active { color: #ffffff; }
-.card-locate svg { pointer-events: none; }
+/* v12.20(雪糕): 卡头定位按钮 .card-locate(21×21) **整块删除** —— 卡头只留「标题 + 徽标」。
+   ⚠ 卡头恒 37px 不受影响: 它由徽标 21 决定, 本来就跟这颗按钮无关。
+   ⚠ 别再往回加: 卡头一颗管整卡, 与卡内分块统计对不上(卡④ 就是因此先撤的)。 */
 /* v11.53: 卡⑥ 每块标题行内的小定位按钮(雪糕: "放到我框起来的地方, 每个选择是选当前的内容")。
-   跟在"N 处"后面, 不是行尾 —— 行尾 .row-h 是样本截断提示, 两样东西各占一头。
-   16×16 比卡头那颗(21)小一档: 它与 12px 标题同处一行, 按 21 会把行撑高 5px。
    ⚠ svg 同样 pointer-events:none(委托按 data-locate / data-sub 识别)。
    ⚠ vertical-align 必须写 0(实测, 别凭感觉写负值): 16px 盒子默认按 baseline 摆,
      底部落在文字基线上 ⇒ 视觉略偏高。曾写 -3px 想把中心压下来, 结果按钮中心
      反而低于行盒中心 2.75px, 且把 .ink-block 的行盒从 20 撑到 21.5(每块标题都变高)。
-     无头实测: vertical-align:0 → 中心差 +0.5px、行盒仍 20; middle → +1.77。取 0。
-   ⚠ 按钮是 .row-t 的**兄弟**, 不是子元素(v11.54) —— 见下一条 .ink-block .row-t。
-     按钮与标题的间距由 .ink-block 的 gap:8px 给, 这里不再留 margin-left。 */
+   ⚠ 按钮是 .row-t 的**兄弟**, 不是子元素(v11.54) —— 见下一条 .ink-block .row-t。 */
 .ink-loc {
   width: 16px;
   height: 16px;
@@ -554,15 +508,11 @@ label.chk input[type="checkbox"] {
   cursor: pointer;
   vertical-align: 0;
 }
-/* v11.65(雪糕): 同 .card-locate —— hover 只提亮, 不铺圆圈底色。 */
+/* v11.65(雪糕): hover 只提亮, 不铺圆圈底色。v12.20 起这是**全站唯一**的定位按钮(卡头那颗已删)。 */
 .ink-loc:hover { color: #ffffff; }
 .ink-loc:active { color: #ffffff; }
 .ink-loc svg { pointer-events: none; }
 /* v11.54: 卡⑥ 块标题行 —— 标题让位、省略号收尾(与卡头标题同一套降级)。
-   起因: 块内按钮占 22px, 实测面板宽 ≤280px 时「油墨总量220~300」标题折成两行
-     (该行 40px, 其余 20/21); 去掉按钮同一位置回到 21px ⇒ 是按钮挤出来的。
-   flex 从 1 1 auto 收成 0 1 auto: 标题按内容宽, 多出来的空间交给 .row-h 的
-     margin-left:auto 吸收 —— 按钮才能紧跟"N 处", 而不是被推到行尾。
    min-width:0 必须留着(flex item 默认 min-width:auto 会让 overflow 不生效)。 */
 .ink-block .row-t {
   flex: 0 1 auto;
@@ -572,8 +522,6 @@ label.chk input[type="checkbox"] {
   text-overflow: ellipsis;
 }
 /* v11.54: 极窄面板(<300px)下**优先保住"N 处"这个数字** —— 让位的是右侧的截断提示。
-   实测 280px: 光靠省略号会把计数一起吃掉(变成"油墨总量220~300 …"), 数字比
-   "仅列出前 5 处"重要得多。媒体查询在 WebView1(Chromium 61)上可用。
    ⚠ 无头验证注意: headless 的 innerWidth 恒 500, 媒体查询测不到 280 视口 ⇒
      这条是用**等效注入**(`.ink-block .row-h{display:none}`)验的:
      注入后四行都是 20px 且 scrollWidth 不再溢出(N 处 保住)。 */
@@ -587,15 +535,14 @@ label.chk input[type="checkbox"] {
 /* v10.3: 行盒固定 20px —— 原 1.7 是**单位数**, 会按各自字号换算(12px→20.4 / 11px→18.7),
    卡内 11px 的文字(汇总行/截断提示/小标题/.dim)长期比样本行挤。固定后卡内未写行高的文字同盒。
    ⚠ ul.list li(17px) 与 table.kv td(16px) 是写死的, 各自加数后 = 22px 节奏, 不受本行影响。
-   v10.57(雪糕定): 内距 6px 15px 10px —— 横向与"内容距卡片边缘 15px"统一。
-     下取 10 而非 15: 行盒半行距还会再给 4px ⇒ 视觉落点 14~16px, 与左右基本齐平。
-   v11.38(雪糕): 上 6 -> 2。卡头下内距同时 8 -> 6, 两者相加 12, 标题与内容的墨迹间隔
-     从 17~18 收到 11 —— 与"上沿→标题 11"等高, 三处墨迹基本齐平(文字收尾的卡是 11/11/12)。
      ⚠ 下内距保持 10 不变: 收到 10 之后底部墨迹 12, 正好与上部 11 对得上;
        放到 15 会变成 17~26, 底部明显比上部空。
      ⚠ 末块是 `.action-row` 按钮的那几张卡(隐藏/字体/图片嵌入/清理), 底部墨迹天然是 21
        —— 按钮 40 高、文字居中, 离底比纯文字多半行。这是内容形态差异, 拉不平, 别为它改内距。 */
 .card-body { padding: 2px 15px 10px; line-height: 20px; }
+/* v12.19(雪糕): 正文统一降到 #d6d6d6 —— 让卡头纯白 + 700 真正跳出来。
+   只动"没写颜色"的正文; .good / .dim / 表格值仍各自显式取色。 */
+.card-body { color: #d6d6d6; }
 /* v10.3: 卡体首元素不再白吃 margin-top —— 卡⑥ 只渲染汇总行时, .ink-rest 的 8px
    上边距没人抵消, 实测首行离卡头 16px, 而其它卡 8~10px。 */
 .card-body > :first-child { margin-top: 0; }
@@ -612,41 +559,31 @@ label.chk input[type="checkbox"] {
   white-space: nowrap;
 }
 /* 徽标配色: 红/黄是语义色(#4a3a14 / #4a1d1a), 不参与统一。
-   绿徽标 v10.49(雪糕定)起**去底色只留绿字**; 灰徽标(.chip.off)仍留深灰底。
    ⚠ 绿徽标的底历史上反复过 #1b1b1c → #333 → 透明, 别再改回 #333:
      它与卡头 #2c2c2e 只差 1.10:1, 视觉上会"粘"在一起(雪糕反馈过)。
    ⚠ 若将来加回底色, 它落在 .card(#1b1b1c) 上而非页面底 #151517 ——
-     .card-body 的 background 是 transparent, 真正与它同底的是 .card。
-   对比度(无头 Chrome 实测): #4ec98a on #1b1b1c = 8.23:1 / #999 on #1b1b1c = 6.04:1, 均过 AA 4.5。 */
+     .card-body 的 background 是 transparent, 真正与它同底的是 .card。 */
 .chip.ok   { background: transparent; color: #4ec98a; }
 .chip.warn { background: #4a3a14; color: #e8b93e; }
 .chip.bad  { background: #4a1d1a; color: #f06a55; }
 
 table.kv { width: 100%; border-collapse: collapse; }
-/* v7.5: 去掉画板行的横向分割线(雪糕要求)。
-   table.kv 全站仅"画板·出血·色彩"卡使用,故本改动只影响卡 1;
-   行之间原先靠 1px #333 分隔,现改为纯留白分层 —— 与 v6.0"六卡不用描边、靠底色差分块"一致。
-   注: 出血/色彩模式本就是独立的 <div>,不参与本规则。 */
+/* v7.5: 去掉画板行的横向分割线(雪糕要求)。 */
 table.kv td {
   /* v11.34(雪糕): 左内距 0 -> 10, 让画板尺寸行与 ul.list 清单同一基线(墨迹 15 -> 25)。
-     这是**推翻 v11.1 的决定**: v11.1 当年特意把 6px 归零, 理由是"比卡体内其它文字多缩进
-     6px, 不齐"; 现在改为按"明细行一律缩进"来对齐 —— ul.list 那 7 处是 25, 表格贴 15,
-     结果卡① 看着没缩进。三处一起改(本文件另有 .ink-tbl li / .sw-tbl li)。
-     ⚠ 10px 在间距 6 档(2/6/8/10/15/20)之内, 不新增例外。
-     右边 6 留着: 那 6px 是第 1 列与第 2 列之间唯一的水平间隙
-     (第 1 列 white-space:nowrap + width:40%, 长画板名会把列撑开, 没有它就贴一起)。
-     竖向 3px 不动 —— 见下方 v9.3 那条行距节奏的算术。 */
+     ⚠ 10px 在间距 6 档(2/6/8/10/15/20)之内, 不新增例外。 */
   padding: 3px 6px 3px 10px; /* v11.28: 竖向 3px 不并入间距档 —— v9.3 的 22px 行节奏靠它(16+3×2) */
   vertical-align: top;
-  /* v9.3: 依雪糕要求, 样本行行距与卡③④⑤⑥ 清单统一(原 24px, v11.30 全站收到 22px)。
-     算术: 行盒 16px + 上下内边距 3px x 2 = 22.0。
-     只动行盒就够了 —— 行盒不参与换行宽度计算, 所以列宽 / nowrap / 省略号都不受影响;
-     反过来内边距 3px 或字号 12px 一动就破, 改前先按上面这条算术复算。 */
+  /* v9.3: 依雪糕要求, 样本行行距与卡③④⑤⑥ 清单统一(原 24px, v11.30 全站收到 22px)。 */
   line-height: 16px;
 }
 table.kv td:first-child { color: #b6b6b6; white-space: nowrap; width: 40%; }
+/* v12.19: 卡体压暗后, 画板尺寸这类"值"仍保持原亮度 */
+table.kv td:last-child { color: #eeeeee; }
 
-.mono { font-family: Consolas, "Courier New", monospace; font-size: 11px; }
+/* v12.19(雪糕): 删掉 .mono —— 卡① 画板尺寸改走正文字体(12px)。
+   原来 Consolas 不含中文字形, 中英混排时中文走系统 fallback(常落到宋体),
+   与"全站无衬线黑体"的口径不符; 数字列对齐已由 flex / 定宽负责。 */
 .dim { color: #b6b6b6; }
 /* v5.4: 正文达标/正常文案统一白色(原绿高亮);徽标/成功提示条仍保留绿色 */
 .good { color: #eeeeee; }
@@ -664,7 +601,6 @@ table.kv td:first-child { color: #b6b6b6; white-space: nowrap; width: 40%; }
 
 ul.list { list-style: none; margin-top: 6px; }
 /* 清单样本行: 无底色块, 文字 #b6b6b6(配色 A 的"次要"档), 左缩进 10px。
-   缩进用 padding-left(非 text-indent) —— 每行整体右移, 等宽字下 "=" 列对齐不受影响。
    ⚠ 灰度必须弱于 #d6d6d6(结构标签档): 明细不能盖过结构标签(v10.3 定的次序)。
    ⚠ ul.list 被 7 处共用(卡②隐藏/卡③字体与字号/卡④链接/卡⑤分辨率等) —— 改这条会影响所有清单。 */
 ul.list li {
@@ -674,13 +610,10 @@ ul.list li {
   margin-bottom: 1px; /* v11.28: 1px 不并入间距档 —— v9.3 的 24px 行节奏靠它(19+2×2+1) */
   color: #b6b6b6;
   word-break: break-all;
-  font-family: Consolas, monospace;
-  font-size: 11px;
-  /* v9.3: 依雪糕要求, 样本行行距统一(原 24px, v11.30 全站收到 22px)。
-     算术: 行盒 17px + 上下内边距 2px x 2 + 外边距 1px = 22.0。
-     行盒不参与换行宽度计算 ⇒ 卡④⑤ 的省略号位置、卡⑥ 的 "=" 等宽列对齐全不受影响;
-     但 2px 内边距 / 1px 外边距 / 11px 字号一动就破。
-     中英墨迹高差(中文填满行盒、拉丁只占中段)属字体度量, 本改动抹不平, 不必反复试。 */
+  /* v12.19(雪糕): 去掉 Consolas —— 与 .mono 同一原因(中文 fallback 宋体)。
+     字号 11 -> 12, 与 .ink-tbl / .sw-tbl 统一; 行盒仍 17px, 22px 节奏不变。 */
+  font-size: 12px;
+  /* v9.3: 依雪糕要求, 样本行行距统一(原 24px, v11.30 全站收到 22px)。 */
   line-height: 17px;
 }
 /* v5.0: 单行省略(超长文件名/路径,完整名在 title 悬停显示)
@@ -694,13 +627,6 @@ ul.list li {
 ul.list li .trunc { max-width: 100%; display: block; }
 
 /* v11.57(雪糕): "名字 + 值"两列行 —— 卡③字号块 / 卡⑤分辨率块共用。
-   起因: "这里都没有对齐"。旧写法把名字和值放在**同一文本流**里(名字 + " — " + 值),
-   值的 x 坐标完全由名字宽度决定, 实测同一列表内差 22px(编号 162.2 / 版权说明 184.2);
-   而且 .trunc 挂在 li 上时, 名字超长会把值一起省略掉。
-   做法: li 变 flex 两列, **左列定宽 62%**(名字列固定, 超长自己降级省略号),
-   值 flex:0 0 auto ⇒ 值的**左缘**永远落在 62%+gap 处, 所有行对齐成一条竖线。
-   v11.58(雪糕改选 B): 先做过一版"值贴右内缘"(右对齐), 他要"左列定宽" ⇒ 改回 B。
-     两版的差别只在 .nm 的 flex: A 是 1 1 auto(值右对齐), B 是 0 0 62%(值左对齐)。
    ⚠ .trunc **不要**再加到 li 上: li 是 flex 容器, white-space:nowrap + overflow:hidden
      会和列的压缩/省略打架(实测会把 .vl 一起裁掉)。
    ⚠ 行高不受影响: 仍是 17px line-height + 2×2 内距 = 21px 盒 + 1px 间距 = 22 节奏。
@@ -720,7 +646,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    ⚠ 不要给块标题内的 b 元素设 color: 其特异性 (0,1,1) 会盖掉 .warn-t/.bad-t (0,1,0),
    数字会被染回标题色 —— v6.3 加的那条继承规则已按此删除。 */
 /* v10.3: 块标题上边距 7 -> 8px, 卡内块间距并入 "0 / 4 / 8" 三档。 */
-.ink-block { margin-top: 8px; font-size: 12px; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+.ink-block { margin-top: 8px; font-size: 12px; font-weight: 600; color: #eeeeee; display: flex; align-items: baseline; gap: 8px; }
 .ink-block:first-child { margin-top: 0; }
 /* 正常计数改灰——原白色(#e6e6e6)在深底上比红/黄更亮,视觉权重与严重度相反 */
 .ink-n { color: #b6b6b6; }
@@ -734,16 +660,20 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .row-head { display: flex; align-items: baseline; gap: 8px; }
 .row-t { flex: 1 1 auto; min-width: 0; }
 .row-h { flex: 0 0 auto; margin-left: auto; color: #9c9c9c; font-size: 11px; font-weight: 400; white-space: nowrap; }
+/* v12.20(雪糕): 行内定位按钮(.ink-loc)那一行 —— 标题让出增长权, 按钮才能紧跟文字。
+   ⚠ .row-t 默认 flex:1 1 auto 会吃掉剩余宽度, 按钮被顶到最右、紧贴"仅列出前 N 处";
+     改成 0 1 auto 后行内顺序是「文字 → 按钮 → …… → 提示(margin-left:auto 贴右)」,
+     与卡⑥ .ink-block(v11.54 同款改法)一致。
+   ⚠ 只改增长权, 不改任何间距数值 —— gap 仍 8px(6 档白名单 2/6/8/10/15/20 不破)。 */
+.row-head.has-loc .row-t { flex: 0 1 auto; }
 
 .foot {
   /* v11.3(雪糕定): 上内边距 8 -> 0 —— 实测「最后一张卡底 -> 文件名墨迹顶」是 24px,
      拆开是: 末卡 margin-bottom 10 + .results 下内边距 4 + 这里 8 + 行盒上半行距 2。
-     卡片之间才 10px, 而段末空到 24px, 看着"页脚浮在下面"。去掉这 8 后 = 16px
-     (10 + 4 + 2), 比卡片间距略松一点、表示区段结束, 但不至于断开。
      ⚠ 只动上内边距: 左右 15 与下 12 都是 v10.55/v11.3 的统一值, 动横向会破坏对齐链条。 */
   padding: 0 15px 10px;
   color: #9c9c9c;
-  font-size: 11px; /* v10.3: 10 -> 11px。v10.6 起这一档改兜顶栏 .tname(v10.38); ⚠ v10.43(P3-5) 起 .fbuild 也升 12px, 11px 档不再服务页脚 —— 四档断言(11/12/14/15)仍要求 11px 存在, 勿删 */
+  font-size: 11px; /* v10.3: 10 -> 11px。v10.6 起这一档改兜顶栏 .tname(v10.38); ⚠ v10.43(P3-5) 起 .fbuild 也升 12px, 11px 档不再服务页脚 —— 三档断言(11/12/14)仍要求 11px 存在, 勿删 */
   line-height: 1.5;
   word-break: break-all;
 }
@@ -754,15 +684,31 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .foot .fpath { display: block; color: #9c9c9c; font-size: 12px; line-height: 20px; margin-top: 2px; }
 .foot .fbuild { display: block; color: #9c9c9c; font-size: 12px; line-height: 20px; margin-top: 2px; }
 
+/* v12.21(雪糕选 A1): 页脚收成一行 ——「耗时 1.2s · 包装盒.ai ▾」。
+   ① 这一行必须是 flex: 文件名要能"缩到省略号", 而块级 + text-overflow 做不到
+      "左边的耗时照常显示、只截右边名字"。
+   ② 特异性 0,3,0(> .foot .fbuild 的 0,2,0)才盖得住 display: block —— 别合并成一条。
+   ③ .fname 在页脚别处仍是 block(无耗时数据的回落态), 所以只针对 .foot-ms 内部放开。
+   ⚠ 间距只用 6/2 两档(白名单 2/6/8/10/15/20), 不要引入 4/7。 */
+.foot .fbuild.foot-ms { display: flex; align-items: center; column-gap: 6px; overflow: hidden; }
+/* 左边「耗时 1.2s ·」**不许缩、不许折行** —— 它是测量出来的: 不写这条时, flex 会把
+   匿名文本项压到 min-content, 变成「耗时 1 / 2.4s ·」两行; 要压缩的只能是文件名。 */
+.foot .foot-ms .fms-t { flex: none; white-space: nowrap; }
+.foot .foot-ms .fname {
+  display: block; flex: 0 1 auto; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* 展开区第一行 = 完整路径(可能很长 ⇒ 用父级已有的 word-break: break-all 折行) */
+.foot .fms-path { display: block; color: #9c9c9c; margin-bottom: 2px; }
+
 /* v12.4(雪糕): 页脚「耗时」改成**点击展开**的常驻行, 明细不再挂原生 title。
    起因: 截图发人时一按 Alt tooltip 就消失, 且原生 tooltip 由系统绘制、多数截图工具抓不到。
    ⚠ 结构: .foot-ms(外层, 显示"耗时 X s" + 箭头) 与 .fms-detail(明细)**互为兄弟**,
      不是父子 —— 明细靠 nextElementSibling 取(假 DOM 无 querySelector), 样式也按兄弟写。
    ⚠ 展开状态不记忆(雪糕选"不记住") ⇒ 这里只管样式, 不加任何 localStorage。 */
 .foot-ms { cursor: pointer; user-select: none; display: inline-flex; align-items: center; column-gap: 6px; }
-/* 箭头: 收起朝右, 展开朝下(靠 data-pf-open 属性翻转, 不用 class)。
-   尺寸写死 10×6 并给 flex:none, 免得被 flex 压扁 */
-.fms-arw { width: 10px; height: 6px; flex: none; color: #7a7a7a; transition: transform .12s ease; }
+/* 箭头: 收起朝右, 展开朝下(靠 data-pf-open 属性翻转, 不用 class)。 */
+.fms-arw { width: 9px; height: 9px; flex: none; color: #7a7a7a; transition: transform .12s ease; }
 .foot-ms[data-pf-open="1"] .fms-arw { transform: rotate(90deg); }
 .foot-ms:hover { color: #d6d6d6; }
 .foot-ms:hover .fms-arw { color: #d6d6d6; }
@@ -790,8 +736,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 [hidden] { display: none !important; }
 /* v11.77(雪糕改选 C): 箭头落在名单标题行最右侧, 与卡内定位三角错开, 零新增行高。
    ⚠ 无头截图实测: .ink-block .row-t 是 flex:0 1 auto, 不吃剩余宽度 ⇒ 只写 float:right 时
-     flex 行里 float 被忽略(箭头紧跟定位三角), 普通 div 里 float 箭头还会掉出行盒看不见。
-     ⇒ 标题行统一 flex + 箭头 margin-left:auto。不靠负外边距提回上一行。 */
+     flex 行里 float 被忽略(箭头紧跟定位三角), 普通 div 里 float 箭头还会掉出行盒看不见。 */
 .pf-exp-head { display: flex; align-items: baseline; gap: 8px; }
 .pf-exp-arrow { display: inline-flex; align-items: center; justify-content: center;
   width: 12px; height: 12px; margin: 0; margin-left: auto; padding: 0; flex: 0 0 auto;
@@ -800,7 +745,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* 有 .row-h 的行: 提示自带 margin-left:auto, 箭头只跟 6px, 免得两个 auto 平分空间 */
 .pf-exp-arrow.pf-exp-after-h { margin-left: 6px; }
 .pf-exp-arrow:hover { color: #eeeeee; }
-/* v11.78: 与 .card-locate / .ink-loc 同口径 —— SVG 不吃点击, target 恒落在 button 上 */
+/* v11.78: 与 .ink-loc 同口径 —— SVG 不吃点击, target 恒落在 button 上 */
 .pf-exp-arrow svg { width: 9px; height: 9px; pointer-events: none; transition: transform .12s; }
 .card.pf-expanded .pf-exp-arrow svg { transform: rotate(90deg); }
 .card.pf-expanded ul.pf-has-more { max-height: 260px; overflow-y: auto; }
@@ -834,7 +779,6 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    取 22px 就是原来 22.2 的四舍五入 —— 观感不变, 但从此这一行和全站一样可算。 */
 .ovp-cls { padding: 2px 0 6px; line-height: 22px; }
 /* v11.24: 油墨卡样本表格（B2 方案）—— 填充=实心圆点，描边=圆头短线。
-   旧版两者都是同样的纯文本行，靠空格对齐，面板一窄就截断。
    ⚠ 圆形用 999px 而不是 50%：圆角只允许 6/10/15/999 四档（回归用例钉着）。
    ⚠ 间距用 8/6/2，不用 5/7（四档 2/6/8/10）。 */
 .ink-tbl { list-style: none; margin: 6px 0 0; padding: 0; }
@@ -847,11 +791,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .ink-tbl .ik-line { width: 15px; height: 2px; flex: none; border-radius: 999px; }
 .ink-tbl .ik-wh { font-size: 12px; color: #d6d6d6; flex: none; width: 26px; }
 /* v11.26: 色值列**左对齐**且起点固定 —— 雪糕要求 CMYK 四行起笔对齐, 不跟着前面标签宽度走 */
-/* v11.27: CMYK 四个分量各自定宽 —— 不是等宽字体, 靠空格永远对不齐。
-   v11.29(修 v11.27 的缺陷): 原定宽 26px 装不下三位数 —— 实测 11px 微软雅黑下
-     C100 = 26.7 / K100 = 26.3 / Y100 = 26.0, 盒子被顶满甚至溢出, 加 2px gap 后
-     只剩 2px ⇒ 三位数的分量跟下一列**糊在一起**(雪糕真机截图: "100K20")。
-     改成 30px: 三位数后仍有 3.3 + 2 = 5.3px, 两位数后 16px, 起笔仍严格对齐。 */
+/* v11.27: CMYK 四个分量各自定宽 —— 不是等宽字体, 靠空格永远对不齐。 */
 .ink-tbl .ik-cv { flex: 0 0 auto; display: flex; gap: 2px; font-size: 11px; color: #b6b6b6; }
 .ink-tbl .ik-cv i { font-style: normal; width: 30px; flex: none; white-space: nowrap; }
 .ink-tbl .ik-cv.ik-cv1 { display: block; width: auto; }
@@ -869,3 +809,5 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .sw-tbl .sw-nm { flex: 1 1 auto; min-width: 0; color: #d6d6d6; }
 .sw-tbl b { flex: none; width: 48px; text-align: right; font-weight: 400; color: #b6b6b6; }
 .sw-tbl .sw-h b { font-size: 11px; color: #9c9c9c; }
+/* v12.19: 等宽字体撤掉后, 数字列尽量走等宽数字(字体不带 tnum 特性时浏览器自动忽略) */
+.ik-cv, .ik-vl, .ik-n, .sw-tbl b, table.kv td { font-variant-numeric: tabular-nums; }
