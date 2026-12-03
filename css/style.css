@@ -586,7 +586,9 @@ label.chk input[type="checkbox"] {
   font-weight: 400;
   padding: 2px 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  /* v12.44(雪糕): 10px -> 999px —— 徽标只有 ~21px 高, 10px 本就接近胶囊,
+     改用全胶囊后全站圆角只剩 6 / 15 / 999 三档, 少一档"例外"的解释成本。零几何位移。 */
+  border-radius: 999px;
   white-space: nowrap;
 }
 /* 徽标配色: 红/黄是语义色(#4a3a14 / #4a1d1a), 不参与统一。

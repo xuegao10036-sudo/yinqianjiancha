@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-14";
+  var JS_BUILD = "20261203-15";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.43";
+  var JSX_BUILD = "12.44";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -377,7 +377,7 @@
     //   「色版」是印前术语(分色后的 C/M/Y/K 四块版), 光看这两个字看不出"什么低于 5%"。
     //   补上「网点」—— 低于 5% 说的是这一色版的**网点面积率**, 也就是这个颜色几乎印不出来。
     { k: "light",   label: "色版网点", op: "<", unit: "%",   step: "1",    min: "0.1",
-      hint: "某色版网点低于此值就印不出来(颜色偏、渐变断层)。卡⑥ 黄块即此项; 5% 是印厂常见下限。" },
+      hint: "某色版网点低于此值就印不出来(颜色偏、渐变断层)。卡⑥ 黄块就是这一项，5% 是印厂常见下限。" },
     { k: "thin",    label: "描边",     op: "<", unit: "mm",  step: "0.05", min: "0.01" }
   ];
 
@@ -2214,7 +2214,7 @@
           ? '<label class="chk" title="清除需处理叠印(近白/纯白 + 彩色 CMYK/RGB)对象的填充与描边叠印"><input type="checkbox" id="tChkClearWhite"> 清除需处理叠印</label>'
           : "") +
         (tHasAddK100
-          ? '<label class="chk" title="为单黑(C0M0Y0K100)对象的填充与描边新增叠印；全局印刷色按实际 CMYK 参与判定"><input type="checkbox" id="tChkAddK100"> 单黑加叠印</label>'
+          ? '<label class="chk" title="为单黑(C0 M0 Y0 K100)对象的填充与描边新增叠印；全局印刷色按实际 CMYK 参与判定"><input type="checkbox" id="tChkAddK100"> 单黑加叠印</label>'
           : "") +
         '<label class="chk" title="执行前先解锁全部图层、对象级锁定(Ctrl+2)与锁定组；隐藏对象一律不碰"><input type="checkbox" id="tChkOvpUnlock"> 解锁全部</label>' +
         '</div><button class="btn-action" id="tBtnOvpApply">执行勾选项</button></div>';
@@ -2788,7 +2788,7 @@
     try { symN = (LAST_SCAN && LAST_SCAN.symbols && LAST_SCAN.symbols.count) || 0; } catch (eSN0) {}
     customConfirm(action +
       (symN > 0 ? "\n符号定义内的文字也会一并转曲，影响该符号的所有实例。" : "") +
-      "\n此操作不可撤销，确定继续?", function () {
+      "\n此操作不可撤销，确定继续？", function () {
       // v10.35: 执行前校验文档指纹, 防"确认框开着时切文档 → 改错文档"
       docGuard(function () {
         execAction("pfOutlineAll(" + showAll + ", " + unlockAll + ");", "转曲完成。");
@@ -2834,7 +2834,7 @@
       : "文档中没有链接图，执行不会有任何改动。";
       customConfirm(scope +
         "\nPSD / TIF / PDF / AI 均跟随你在 Illustrator 里上次「嵌入」的导入选项。" +
-        "\n此操作不可撤销，确定继续?", function () {
+        "\n此操作不可撤销，确定继续？", function () {
         // v10.35: 同上 —— 嵌入列表是按"点嵌入时的文档"取的, 确认期间切了文档必须拦。
         docGuard(function () {
           execAction("pfEmbedAll();", "嵌入完成。");
@@ -2852,7 +2852,7 @@
       (uAll ? "\n已勾选「解锁全部」: 会先解锁全部图层与锁定对象(Ctrl+2/锁定组)，其叠印一并清除。"
           : "\n未勾选「解锁全部」: 锁定或隐藏的对象会跳过，其状态一律不改动。") +
       "\n隐藏对象与图层不参与叠印检查，本操作也不会改动它们。" +
-      "\n此操作会直接修改文档，确定继续?", function () {
+      "\n此操作会直接修改文档，确定继续？", function () {
       // v10.35: 同上
       docGuard(function () {
         execAction("pfClearOverprint(" + uAll + ");", "清除叠印完成。");
@@ -2895,9 +2895,9 @@
     if (!calls.length) { showNotice("请先勾选要执行的规则(清除需处理叠印、单黑加叠印)。"); return; }
     customConfirm("将按勾选依次执行:\n" +
       (doW ? "· 清除需处理叠印(纯白 + 彩色)\n" : "") +
-      (doK ? "· 为单黑(C0M0Y0K100)对象新增叠印\n" : "") +
+      (doK ? "· 为单黑(C0 M0 Y0 K100)对象新增叠印\n" : "") +
       (uT ? "· 执行前先解锁全部图层与锁定对象\n" : "") +
-      "此操作会直接修改文档，确定继续?", function () {
+      "此操作会直接修改文档，确定继续？", function () {
       // v10.35: 同上
       docGuard(function () {
         execActionMulti(calls, "叠印规则执行完成。");
@@ -2916,8 +2916,8 @@
       "· 只改颜色，叠印状态不动(要加/清叠印请用上面的叠印卡)\n" +
       "· 文字填充与文字描边都算；专色、RGB、渐变、图案一律不动\n" +
       (uT ? "· 执行前先解锁全部图层与锁定对象\n"
-        : "· 隐藏/锁定对象跳过；勾「解锁全部」可一并处理\n") +
-      "此操作会直接修改文档，确定继续?", function () {
+        : "· 隐藏/锁定对象跳过；勾选「解锁全部」可一并处理\n") +
+      "此操作会直接修改文档，确定继续？", function () {
       docGuard(function () {
         execAction("pfRichBlackToK100(" + (uT ? "true" : "false") + ");", "四色黑转单黑完成。");
       });
@@ -2935,7 +2935,7 @@
     customConfirm("将删除可见图层内的" + (nHidDel > 0 ? nHidDel + " 个" : "") + "隐藏对象(隐藏组、Ctrl+3 隐藏的对象)。\n" +
       "隐藏图层及其中的对象一律保留，不会被删除。\n" +
       "若隐藏对象位于符号定义内，删除会同时影响该符号的所有实例。\n" +
-      "此操作不可撤销，确定继续?", function () {
+      "此操作不可撤销，确定继续？", function () {
       // v10.35: 同上 —— 删除是最不可逆的一步
       docGuard(function () {
         execAction("pfDeleteHidden();", "删除完成。");
@@ -2959,7 +2959,7 @@
     if (s3) who.push("空文本" + (clN("emptyText") > 0 ? " " + clN("emptyText") + " 个" : ""));
     customConfirm("将清理: " + who.join("、") + "。\n" +
       "含隐藏与锁定的对象，全部一并清理。\n" +
-      "此操作不可撤销，确定继续?", function () {
+      "此操作不可撤销，确定继续？", function () {
       docGuard(function () {
         execAction("pfCleanup(" + (s1 ? 1 : 0) + "," + (s2 ? 1 : 0) + "," + (s3 ? 1 : 0) + ");",
           "清理完成。");
@@ -3025,7 +3025,7 @@
   function ovpSeg() {
     // 样式仿参考 chips —— 胶囊容器+选中胶囊块(雪糕定稿 v10.17/v10.23 扁平化)
     var m = ovpModeNow();   // v10.37: 弹层内读草稿(切了没确认也显示草稿选中态), 否则读已存值
-    return '<span class="ovp-seg" title="切换叠印卡的展示与操作方式(全清理=只报总数+一键清除; 分级版=四分类+规则动作)">' +
+    return '<span class="ovp-seg" title="切换叠印卡的展示方式：简洁版只报总数 + 一键清除，分级版按四类规则分别给动作。">' +
       '<i data-m="legacy"' + (m === "legacy" ? ' class="on"' : '') + '>全清理</i>' +
       '<i data-m="tiered"' + (m === "tiered" ? ' class="on"' : '') + '>分级版</i></span>';
   }
@@ -3047,7 +3047,7 @@
       "· 图案 " + nPt + " 个: 删除未被任何对象引用的图案。\n" +
       "颜色组不会被删除(避免误删组内色板)。\n" +
       "判定范围含隐藏与锁定对象、组与复合路径、文字字符色。\n" +
-      "此操作不可撤销，确定继续?", function () {
+      "此操作不可撤销，确定继续？", function () {
       // v10.39: 补 docGuard —— 原先漏了这一处(v10.35 #1 的六入口名单没算上它)。
       //   确认框开着时切文档 → 点确定 → pfClearUnusedSwatches() 改的是切过去那份, 与 #1 同类事故。
       docGuard(function () {
@@ -3086,7 +3086,7 @@
       "· 只贴白/空白的专色、白色块、纯四色、渐变图案、文字一律不动\n" +
       "· 已有其他颜色描边的对象不动\n" +
       "· 锁定 / 隐藏的对象跳过\n" +
-      "此操作会直接修改文档，确定继续?", function () {
+      "此操作会直接修改文档，确定继续？", function () {
       // 与其它动作入口同款 —— 确认框开着时切了文档, 确定后不许改到另一份
       docGuard(function () {
         execActionMulti([
@@ -3435,7 +3435,7 @@
       "· 图层置最顶层、锁定、不打印；透明度 " + op + "%\n" +
       "· 原稿不动、位置不变；这一层不参与任何检查统计\n" +
       (hasOld ? "⚠ 旧的那张处理前图会被删掉，无法恢复。\n" : "") +
-      "确定继续?";
+      "确定继续？";
     customConfirm(msg, function () {
       docGuard(function () {
         execAction("pfSnapBuild(" + op + ");", hasOld ? "对照层已重建。" : "对照层已建立。");
