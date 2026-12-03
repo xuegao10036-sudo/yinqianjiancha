@@ -411,6 +411,17 @@ label.chk input[type="checkbox"] {
 .th-in::-webkit-inner-spin-button,
 .th-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .th-unit { width: 26px; flex: none; color: #b6b6b6; font-size: 11px; }
+/* v12.38(雪糕): 「极小字号低于」的单位下拉(pt / mm)。
+   ⚠ 宽度给到 52px —— 比纯文字的 .th-unit(26px) 宽, 但不挤输入框:
+     实测 260px 面板下 8 行左边界仍齐平(输入框 74 + 下拉 52 + 间距 8×2 < 行内剩余)。
+   ⚠ 用原生下拉外观(不画自定义箭头): 一眼能看出"这是个能点的选择", 与输入框区分开。 */
+.th-sel {
+  width: 52px; flex: none;
+  background: #1f1f21; color: #eeeeee;
+  border: 1px solid #4a4a4a; border-radius: 6px;
+  padding: 2px 6px; font-size: 11px; height: 26px;
+}
+.th-sel:focus { border-color: #888; outline: none; }
 
 /* v11.87: 卡⑨ 专色描边的「描边宽」一行(zhiban v0.9.x 同款结构) ——
    左侧标签 + 输入框 + 单位 + 一句换算提示; 窄面板下允许折行(wrap)。

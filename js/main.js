@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-08";
+  var JS_BUILD = "20261203-09";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.37";
+  var JSX_BUILD = "12.38";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -325,6 +325,34 @@
   var TH_PREF = null;   // 用户改过的项(只存改动)
   var PF_TH = null;     // 显示用生效值 = 默认 ⊕ 改动; 扫描后由 res.th 校准
 
+  // ---------- v12.38(雪糕): 「极小字号低于」的单位可切 pt / mm ----------
+  //   ⚠ **内部真源永远是 pt**: pf_th 那条竖线、thArg()、jsx 的 pfThApply/TINY_PT 全都只认 pt,
+  //     单位只影响这一项的显示与输入(换算 25.4/72)。jsx 侧一个字都不用改。
+  //   ⚠ 单位单独存 pf_thu, **不进 pf_th** —— 那是逐项数值的定长线序, 加一列会让老数据整体错位
+  //     (v12.14 加 rbSum 时就是靠前缀 v3 才没崩, 不值得为个单位再动一次线序)。
+  var PT2MM_U = 25.4 / 72;   // 1pt = 0.35278mm
+  var TINY_UNIT = "pt";
+  try {
+    var tuSaved = localStorage.getItem("pf_thu");
+    if (tuSaved === "mm" || tuSaved === "pt") TINY_UNIT = tuSaved;
+  } catch (eTU) {}
+  function tinyUnitSave() { try { localStorage.setItem("pf_thu", TINY_UNIT); } catch (eTUS) {} }
+  function tinyDisp(ptV) {   // pt -> 当前单位的数值
+    var v = (TINY_UNIT === "mm") ? ptV * PT2MM_U : ptV;
+    var p = (TINY_UNIT === "mm") ? 100 : 10;   // mm 留 2 位(4.2pt = 1.48mm), pt 留 1 位
+    return Math.round(v * p) / p;
+  }
+  function tinyPt(v) {       // 当前单位的数值 -> pt
+    return (TINY_UNIT === "mm") ? v / PT2MM_U : v;
+  }
+  // 字号写成一行字: 阈值/样本共用。tight = 紧贴单位(卡面标题「< 6pt」), 否则带空格(样本列「4.2 pt」)
+  function sizeTxt(ptV, loose) {
+    if (typeof ptV !== "number" || !isFinite(ptV)) return String(ptV);
+    return tinyDisp(ptV) + (TINY_UNIT === "mm" ? (loose ? " mm" : "mm") : (loose ? " pt" : "pt"));
+  }
+  function tinyStep() { return (TINY_UNIT === "mm") ? "0.05" : "0.5"; }
+  function tinyMin() { return (TINY_UNIT === "mm") ? "0.1" : "0.5"; }
+
   // 设置弹层里的阈值输入(顺序即界面顺序; step 只影响上下箭头粒度)
   //   ⚠ 这里只管**界面顺序**; 传给 jsx 的线序另由 TH_KEYS 决定(light 必须留在末位), 两者不必同序。
   //   ⚠ 填 0 仍会被 jsx 的 pfThApply 视为"回落默认"(填 0 = 静默用默认值), 想回默认请清空。
@@ -373,8 +401,7 @@
   // jsx 第 8 参(字符串字面量)。空串 ⇒ jsx 的 pfThApply 逐项回落 PF_TH_DEF
   function thArg() { return '"' + thWire(TH_PREF) + '"'; }
   // v10.13: 色板卡开关(c9)。⚠ 不能并进 ckArgs —— c8 是阈值串, 并进去会两头一起坏(见 zhiban v10.16 教训)
-  function swArg() { return CARD_CK[6] ? "1" : "0"; }   // v11.63: 色板随卡号前移 7 -> 6
-  // v11.15: 空文本卡开关(c10)。同样**不**并进 ckArgs —— 前七位之间的位序一个都不能动。
+  function swArg() { return CARD_CK[6] ? "1" : "0"; }   // v11.63: 色板随卡号前移 7 -> 6  // v11.15: 空文本卡开关(c10)。同样**不**并进 ckArgs —— 前七位之间的位序一个都不能动。
   function txArg() { return CARD_CK[7] ? "1" : "0"; }   // v11.63: 清理随卡号前移 8 -> 7
   // v11.87: 专色描边卡开关(c11)。同样**不**并进 ckArgs —— 它是第 11 个位置参数,
   //   前七位 + 阈值串(c8) + 色板(c9) + 清理(c10) 的位序一个都不能动。
@@ -553,13 +580,16 @@
       //   inkWarn 联动纠正甚至会把用户刚填的值顶掉(见 onThChange 注释)。
       if (el && el !== document.activeElement) {
         var v = thDraftV(k);
-        el.value = (v === undefined) ? "" : v;
+        // v12.38: tiny 按当前单位显示(草稿里存的始终是 pt)
+        el.value = (v === undefined) ? "" : ((k === "tiny") ? tinyDisp(v) : v);
       }
     }
   }
   // 输入的联动纠正 —— 与 jsx pfThApply 的两条不变量同口径(只动草稿, 不落盘)
   function onThChange(k, inp) {
     var v = parseFloat(inp.value);
+    // v12.38: tiny 这一行可能按 mm 填 —— 草稿/落盘/发给 jsx 一律换回 pt
+    if (k === "tiny" && !isNaN(v) && isFinite(v) && v > 0) v = tinyPt(v);
     if (!TH_DRAFT) TH_DRAFT = {};
     TH_DIRTY = true;   // v11.6: 用户动过草稿 —— 之后异步回来的默认值不再重绘草稿
     // v11.39: 非法/清空写 **null 哨兵**, 不再 delete。
@@ -772,6 +802,16 @@
       var h = "", i, j, f;
       for (i = 0; i < TH_FIELDS.length; i++) {
         f = TH_FIELDS[i];
+        // v12.38(雪糕): tiny 一行的单位列换成下拉(pt / mm, 默认 pt)。
+        //   ⚠ 别的行仍是纯文字 .th-unit —— 只有这一项有"同一件事的两种量法"。
+        var unitHtml = (f.k === "tiny")
+          ? '<select class="th-sel" id="thu_tiny" title="切换单位(内部一律按 pt 判定，换算 1pt = 0.35278mm)">' +
+            '<option value="pt"' + (TINY_UNIT === "pt" ? " selected" : "") + ">pt</option>" +
+            '<option value="mm"' + (TINY_UNIT === "mm" ? " selected" : "") + ">mm</option>" +
+            "</select>"
+          : '<span class="th-unit">' + (f.unit || "") + "</span>";
+        var stepHtml = (f.k === "tiny") ? tinyStep() : f.step;
+        var minHtml = (f.k === "tiny") ? tinyMin() : f.min;
         h += '<div class="th-row">' +
           // v11.114: label 上的 title 来自 TH_FIELDS 的 hint(目前只有 inkWarn 有)。
           //   ⚠ 前半段 '<label class="th-name" for="th_' 必须保持原样 —— bt68 拿它做形态断言。
@@ -781,10 +821,10 @@
           // v10.46(审查 P1-2 次要问题): min 0 -> 1 —— jsx 的 pfThApply 对 <=0 的值
           // 逐项回落默认(填 0 = 静默用默认值, 无任何提示); 想回默认直接清空
           // (缺项留空 = 回落默认, 语义一致且可见)。
-          ' step="' + f.step + '" min="' + f.min + '">' +
+          ' step="' + stepHtml + '" min="' + minHtml + '">' +
           // v10.1: 单位列**无条件**生成(空就空着) —— 否则没单位的两行少一个节点,
           //   在 flex space-between 下输入框会被推到更靠右, 7 行左边界就不齐了。
-          '<span class="th-unit">' + (f.unit || "") + "</span>" +
+          unitHtml +
           "</div>";
       }
       el.innerHTML = h;
@@ -800,6 +840,18 @@
           inp.onblur = function () { onThChange(k, inp); fillDraftInputs(); };
         })(TH_FIELDS[j].k);
       }
+      // v12.38: 单位切换 —— 只换"这把尺子", 不动数值本身:
+      //   草稿里存的仍是 pt, 这里只把输入框按新单位重写一遍(4.2pt 切到 mm 就显示 1.48)。
+      //   ⚠ 不重绘整行(重绘会丢焦点/丢光标), 只改 value / step / min 三个属性。
+        var uSel = $("thu_tiny");
+        if (uSel) uSel.onchange = function () {
+          TINY_UNIT = (uSel.value === "mm") ? "mm" : "pt";
+          tinyUnitSave();
+          var tIn = $("th_tiny");
+          if (tIn) { tIn.step = tinyStep(); tIn.min = tinyMin(); }
+          fillDraftInputs();
+          TH_DIRTY = true;   // 单位也算一次编辑(确认时才落盘)
+        };
     }
 
     drawRows();
@@ -1661,12 +1713,19 @@
       //   判据与检查端同一处(characterAttributes.size < 阈值), 不会把整篇文本框都选上。
       //   ⚠ 260px 面板下这一行右侧原来挂的是截断提示(capHint), 现在"文字 + 按钮 + 提示"共处一行:
       //     按钮带 margin-left:auto, 提示仍贴右, 与卡⑥ 的 .ink-block 同款, 不需要额外收文案。
-      fHtml += rowHead('小于 ' + thv("tiny") + 'pt 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
-        locBtnAt(3, "tiny", "选中小于 " + thv("tiny") + "pt 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
+      // v12.38(雪糕): 阈值改**符号写法** —— "小于 6pt" -> "< 6pt"。
+      //   省下的正是 260px 窄面板最缺的宽度: "小于" 两个汉字 ≈ 24px, "<" ≈ 8px,
+      //   而这一行现在还要容下行尾那颗定位按钮。印刷稿件里 <、> 本来就是同行话。
+      //   ⚠ 阈值仍夹在短语里、计数仍用"处"(v11.61 的口径不变): "< 6pt 的文本 3 处"。
+      //   ⚠ 单位跟着设置走(tiny 可切 pt/mm): 一律走 sizeTxt, 别在这里拼 "pt" 字面量。
+      //   ⚠ 符号用实体 &lt; 写 —— innerHTML 里裸 "<" 只要后面紧跟字母就会被当成标签
+      //     ("<6pt" 会被解析成未知元素), 这里虽然有空格也不能赌。
+      fHtml += rowHead("&lt; " + sizeTxt(thv("tiny")) + ' 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
+        locBtnAt(3, "tiny", "选中字号 &lt; " + sizeTxt(thv("tiny")) + " 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
         '<ul class="list">' + tiny.samples.map(function (s) {
-          return '<li class="kv2" title="' + esc(s.t) + "  " + s.pt + ' pt">' +
+          return '<li class="kv2" title="' + esc(s.t) + "  " + sizeTxt(s.pt, true) + '">' +
             '<span class="nm">' + esc(s.t) + '</span>' +
-            '<span class="vl">' + s.pt + " pt</span></li>";
+            '<span class="vl">' + sizeTxt(s.pt, true) + "</span></li>";
         }).join("") + "</ul>";
       // v11.66(P1): 补量词 —— "小字号 3" -> "小字号 3 处"(与"叠印 2 处"同词)
       tinyChip = chip("bad", "小字号 " + tiny.count + " 处");
