@@ -400,7 +400,11 @@ label.chk input[type="checkbox"] {
 }
 .th-name { flex: 1 1 auto; min-width: 0; }
 .th-in {
-  width: 74px; flex: none; text-align: left; /* v11.7: right -> left(雪糕: 数字居左) */
+  /* v12.39(雪糕: "设置里面的框对齐下吧, 比如里面的阈值框没必要那么长"):
+     74 -> 60px —— 最宽的值也就 "330" / "0.05" / "2.12", 74 纯属浪费;
+     右侧单位槽统一成 46px(见 .th-unit / .th-sel), 于是 8 行的输入框左边界、
+     单位起点全部落在同一条竖线上(tiny 那行换了下拉也不再错位)。 */
+  width: 60px; flex: none; text-align: left; /* v11.7: right -> left(雪糕: 数字居左) */
   background: #1f1f21; color: #eeeeee;
   border: 1px solid #4a4a4a; border-radius: 6px; /* v10.3: 5 -> 6px 并入小圆角档 */
   padding: 3px 6px; font-size: 12px; /* v11.28: 3px 不并入间距档 —— 输入框高度靠它撑到 26px */
@@ -410,16 +414,18 @@ label.chk input[type="checkbox"] {
    type=number 保留(↑↓ 键 / 滚轮 / min-step 校验都还在, 只是不画那两个按钮)。 */
 .th-in::-webkit-inner-spin-button,
 .th-in::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
-.th-unit { width: 26px; flex: none; color: #b6b6b6; font-size: 11px; }
+/* v12.39: 26 -> 46px —— 这一列是"单位槽", 宽度必须与 tiny 行那个下拉(.th-sel)一致,
+   否则那行的输入框会被顶得比别的行靠左 20px(雪糕要的"对齐"就是这条竖线)。
+   空单位行照样占位(v10.1 的口径不变), 只是占位从 26 变 46。 */
+.th-unit { width: 46px; flex: none; color: #b6b6b6; font-size: 11px; }
 /* v12.38(雪糕): 「极小字号低于」的单位下拉(pt / mm)。
-   ⚠ 宽度给到 52px —— 比纯文字的 .th-unit(26px) 宽, 但不挤输入框:
-     实测 260px 面板下 8 行左边界仍齐平(输入框 74 + 下拉 52 + 间距 8×2 < 行内剩余)。
+   ⚠ 宽度与 .th-unit 同为 46px —— 两行输入框才能左对齐。
    ⚠ 用原生下拉外观(不画自定义箭头): 一眼能看出"这是个能点的选择", 与输入框区分开。 */
 .th-sel {
-  width: 52px; flex: none;
+  width: 46px; flex: none;
   background: #1f1f21; color: #eeeeee;
   border: 1px solid #4a4a4a; border-radius: 6px;
-  padding: 2px 6px; font-size: 11px; height: 26px;
+  padding: 2px 2px; font-size: 11px; height: 26px;
 }
 .th-sel:focus { border-color: #888; outline: none; }
 
