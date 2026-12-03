@@ -457,7 +457,14 @@ label.chk input[type="checkbox"] {
 .trap-lb { flex: none; }
 /* v11.87: 56px 而不是 66 —— 66 + 提示文案会把这一行顶成两行(卡片内容宽只有 240px)。 */
 .trap-in { width: 56px; flex: none; text-align: left; }
-.trap-eq { color: #9c9c9c; font-size: 12px; }
+/* v12.48: 第二行 = 对齐下拉 + 换算提示(内描边时"外扩 = 宽 ÷ 2"这句是错的) */
+.trap-eq {
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  color: #9c9c9c; font-size: 12px; margin: 0 0 2px;
+}
+/* v12.48: 卡⑨ 的「居中 / 内描边」下拉 —— 46px 装不下两个三字选项, 单独给 64px。
+   ⚠ 必须写在这之后(.th-sel 之后), 靠顺序覆盖 width。 */
+.trap-sel { width: 64px; }
 /* v11.1: 同 .set-sub, 补左右 10px —— 与 .th-row / .set-row 的左右内边距对齐 */
 /* v12.15: 设置弹层里那句「改动后点「确认」保存，点「关闭」放弃」已删, 本类当时已无使用者。
    v12.46(雪糕: "CSS 死类清理"): 规则整条删除 —— 对齐基准改由 .set-row / .th-row 的

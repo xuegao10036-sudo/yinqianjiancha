@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-18";
+  var JS_BUILD = "20261203-19";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.47";
+  var JSX_BUILD = "12.48";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -20,7 +20,7 @@
     cards2: "pf_cards2", cards0: "pf_cards",       // cards0 只读(迁移兼容)
     order2: "pf_order2", order0: "pf_order",       // order0 只读(迁移兼容)
     th: "pf_th", thu: "pf_thu",
-    trapW: "pf_trapW", snapOp: "pf_snapOp",
+    trapW: "pf_trapW", trapAlign: "pf_trapAlign", snapOp: "pf_snapOp",
     chkShow: "pf_chkShow", chkUnlock: "pf_chkUnlock", chkOvpUnlock: "pf_chkOvpUnlock",
     chkRbUnlock: "pf_chkRbUnlock", chkClearWhite: "pf_chkClearWhite", chkAddK100: "pf_chkAddK100",
     diffEdge: "pf_diffEdge", diffSen: "pf_diffSen",
@@ -439,6 +439,14 @@
     var twSaved = parseFloat(localStorage.getItem(PF_KEYS.trapW));
     if (!isNaN(twSaved) && twSaved > 0 && twSaved <= 10) TRAP_W = twSaved;
   } catch (eTW) {}
+  // v12.48(雪糕): 卡⑨ 描边对齐 —— center(居中, 出厂默认) / inside(内描边)。
+  //   ⚠ 只作用在**新建**的描边上: 执行端对"已有描边"一律 kept, 所以这里改设置既
+  //     不改旧文档、也不重扫重绘(与「描边宽」同一套, 只落盘)。
+  var TRAP_ALIGN = "center";
+  try {
+    var taSaved = localStorage.getItem(PF_KEYS.trapAlign);
+    if (taSaved === "inside" || taSaved === "center") TRAP_ALIGN = taSaved;
+  } catch (eTA) {}
 
   // v11.90: 卡⑩「对照」的透明度(%) —— **只在建立/重建时生效**(雪糕 2026-11-19 选 B)。
   //   改数字本身不动文档: 它既不重扫、也不发 jsx, 只落 localStorage; 下次点「重建」才写进去。
@@ -450,6 +458,10 @@
   } catch (eSO) {}
   function snapOp() { return SNAP_OP; }
   function trapWidth() { return TRAP_W; }
+  function trapAlign() { return TRAP_ALIGN; }
+  function trapEqText() {   // 对齐下拉右侧那句换算提示(随对齐方式变; 要短, 240px 卡宽下不能折行)
+    return TRAP_ALIGN === "inside" ? "内缩 = 宽，不外扩" : "外扩 = 宽 ÷ 2";
+  }
   function thSave() {
     try {
       var w = thWire(TH_PREF);
@@ -1492,6 +1504,18 @@
         try { localStorage.setItem(PF_KEYS.trapW, String(v)); } catch (eTWw) {}
       };
     }
+    // v12.48: 卡⑨ 描边对齐下拉 —— 与描边宽同一套: 只落盘 + 就地改那行换算提示, 不重扫。
+    //   ⚠ 已加过描边的对象不受影响(jsx 侧 kept), 所以卡片上不提示"需要重跑"。
+    var taSel = $("selTrapAlign");
+    if (taSel) {
+      taSel.onchange = function () {
+        var v = taSel.value === "inside" ? "inside" : "center";
+        TRAP_ALIGN = v;
+        try { localStorage.setItem(PF_KEYS.trapAlign, v); } catch (eTAw) {}
+        var eq = $("trapEq");
+        if (eq) eq.textContent = trapEqText();
+      };
+    }
     // v11.90: 卡⑩ 对照透明度 —— 与上一段同一套: 只落盘, 不发 jsx、不重扫。
     //   雪糕 2026-11-19 选的是「改动只在下次重建时生效」⇒ 这里绝不能顺手去改层里的 opacity,
     //   否则就变成"即时生效"了。5~95 夹紧, 与 jsx 的 PF_SNAP_OP_MIN/MAX 对齐。
@@ -2426,19 +2450,28 @@
           // v11.103: 回到**一颗**全宽按钮(雪糕: "算了, 这个按钮去掉吧, 只保留一个")。
           //   v11.102 试过并排两颗(选中加描边 / 全部加描边), 用过之后决定不要手动那颗;
           //   手动入口在 jsx(pfSpotTrapSel)与 css(.btn-row)里一并删干净, 不留死代码。
-          // ⚠ 换算提示必须**短**: 卡片内容宽只有 ~240px, 一行装得下
-          //   「描边宽(48) + 输入(56) + mm(26) + 提示(75) + 三个 8px 间距」= 229。
+          // ⚠ 卡片内容宽只有 ~240px: 宽度行只放「描边宽 + 输入 + mm」, 对齐下拉挪到第二行
+          //   与换算提示同一行(v12.48 原本塞在第一行, 240px 下会被顶成两截, 下拉孤零零掉下来)
           tHtml += '<div class="trap-row">' +
             '<label class="trap-lb" for="inpTrapW">描边宽</label>' +
             '<input type="number" id="inpTrapW" class="th-in trap-in" min="0.01" max="10" step="0.05" value="' +
             trapWidth() + '">' +
             '<span class="th-unit">mm</span>' +
-            '<span class="trap-eq">外扩 = 宽 ÷ 2</span></div>';
+          '</div>';
+          // v12.48: 第二行 = 对齐下拉 + 换算提示(提示随对齐方式变) —— 内描边时"外扩 = 宽 ÷ 2"是错的。
+          tHtml += '<div class="trap-eq">' +
+            '<label class="trap-lb" for="selTrapAlign">对齐</label>' +
+            '<select id="selTrapAlign" class="th-sel trap-sel">' +
+              '<option value="center"' + (trapAlign() === "center" ? " selected" : "") + '>居中</option>' +
+              '<option value="inside"' + (trapAlign() === "inside" ? " selected" : "") + '>内描边</option>' +
+            '</select>' +
+            '<span id="trapEq">' + esc(trapEqText()) + '</span>' +
+          '</div>';
           // 文案: v11.103 起叫「一键加描边叠印」—— 12 字的老名字也放得下, 但既然只剩一颗,
           //   用雪糕自己叫的名字更顺口; title 里保留"自动选中"的完整说明。
           tHtml += '<div class="action-row">' +
             '<button class="btn-action" id="btnSpotTrap"' +
-            ' title="自动选中需加描边的专色 + 贴着专色的四色，并给它们加同色描边 + 描边叠印(整圈描边：贴白那侧也会外扩)；本来就有其他颜色描边的对象不动">' +
+            ' title="自动选中需加描边的专色 + 贴着专色的四色，并给它们加同色描边 + 描边叠印(整圈描边：居中时贴白那侧也会外扩一半；内描边则外侧不外扩，该处陷印不成立)；本来就有描边的对象不动">' +
             '一键加描边叠印</button></div>';
         } else {
           // 有专色, 但没有一个需要处理(只贴白 / 已有别色描边 / 锁定)。
@@ -3097,6 +3130,7 @@
   //   ⚠ 可反复点: jsx 侧幂等(同色 + 已叠印 + 宽度达标 ⇒ skip), 改了描边宽再点会按新宽度重做。
   function onSpotTrap() {
     var w = trapWidth();
+    var al = trapAlign();                         // v12.48
     var half = Math.round(w * 50) / 100;   // 外扩量 = 宽/2, 保留两位(别让 0.30000000000000004 露出来)
     // v11.104: 报数量 + 补上 v11.96 的「已有其他颜色描边的对象不动」。
     //   那条规则之前只写在卡片脚注里, 弹窗没提 —— 用户点完发现某几个没加, 只会以为漏了。
@@ -3109,16 +3143,18 @@
     customConfirm((leftN > 0
         ? "将在 " + leftN + " 个对象上加同色描边 + 描边叠印:\n"
       : "将自动选中「需加描边的专色 + 贴着专色的四色」，并给它们加同色描边 + 描边叠印:\n") +
-      "· 描边宽 " + w + " mm(居中：外扩 " + half + " mm、内缩 " + half + " mm)\n" +
+      "· 描边宽 " + w + " mm(" +
+        (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩(因此这一处的陷印不成立)"
+                         : "居中：外扩 " + half + " mm、内缩 " + half + " mm") + ")\n" +
       "· 只贴白/空白的专色、白色块、纯四色、渐变图案、文字一律不动\n" +
-      "· 已有其他颜色描边的对象不动\n" +
+      "· 已有描边的对象不动(换了对齐方式也只对新建的生效)\n" +
       "· 锁定 / 隐藏的对象跳过\n" +
       "此操作会直接修改文档，确定继续？", function () {
       // 与其它动作入口同款 —— 确认框开着时切了文档, 确定后不许改到另一份
       docGuard(function () {
         execActionMulti([
           "pfSpotSelectAll();",
-          "pfSpotTrap(" + w + ");"
+          "pfSpotTrap(" + w + ", '" + al + "');"
         ], "专色描边完成。");
       });
     }, "确认加描边叠印");

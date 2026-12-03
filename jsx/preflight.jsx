@@ -52,7 +52,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.47";
+var PF_BUILD = "12.48";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -3740,7 +3740,10 @@ function pfTrapSetStrokeColor(pi, fc, k) {
   }
 }
 // v11.95(雪糕): **只要有描边就一律不动** —— 不看颜色、不看宽度、不看叠印。
-function pfTrapStrokeApply(pi, wPt, fc, k) {
+// v12.48(雪糕): 多一个 align 参数("center" 缺省 / "inside") —— 只决定**新建**这条描边的
+//   对齐方式: inside 时整条墨带压在本对象内侧, 外侧一点不外扩(顺带: 那一处的陷印也就不存在了,
+//   墨没越界)。**已加过描边的对象仍然一个属性都不碰** —— 换设置不会去改旧的(雪糕 2026-12-03 定)。
+function pfTrapStrokeApply(pi, wPt, fc, k, align) {
   var out = { r: "nofill", k: "" };
   if (!pi || !fc) return out;
   if (k !== "spot" && k !== "cmyk") {
@@ -3752,6 +3755,13 @@ function pfTrapStrokeApply(pi, wPt, fc, k) {
   //   免得将来新增调用点时漏掉、又把条码/黑字糊粗。r="k100" 调用方不做任何计数即静默。
   if (k === "cmyk" && pfIsK100Raw(fc)) { out.r = "k100"; out.k = "cmyk"; return out; }
   out.k = k;
+  // v12.48: 对齐方式。StrokeAlignment 枚举只在新一点的 AI 里有; 取不到就退回居中,
+  //   并且**不当成功**去写(否则用户以为切了内描边、实际还是居中)。
+  var ALIGN_V = null;
+  try { ALIGN_V = (align === "inside") ? StrokeAlignment.INSIDE : StrokeAlignment.CENTERED; }
+  catch (eAL) { ALIGN_V = null; }
+  var wantInside = (ALIGN_V !== null && align === "inside");
+  out.align = wantInside ? "inside" : "center";
   var stt = pfStrokeState(pi, fc);
   if (stt >= 1) { out.r = "kept"; return out; }   // 已有描边 ⇒ 原样保留, 一个属性都不碰
   // stt === 0: 本来没有描边 ⇒ 新建同色描边 + 叠印
@@ -3775,11 +3785,20 @@ function pfTrapStrokeApply(pi, wPt, fc, k) {
       t.strokeWidth = wPt;
       pfTrapSetStrokeColor(t, fc, k);
       t.strokeOverprint = true;
+      if (ALIGN_V !== null) { try { t.strokeAlignment = ALIGN_V; } catch (eA5) {} }
     } catch (e5) { threw = true; }
     if (threw) { bad++; continue; }
     // 核验: 1=写成同族描边 / -1=该类型读不回来(只能信写入) / 其余(0, 2)=没写进去
     var v = -1;
     try { v = pfStrokeStateOf(t, fc); } catch (e6) { v = -1; }
+    // v12.48: 对齐也核 —— 只在**读得回串**时才判(ExtendScript 枚举的 toString 各家不同,
+    //   认不出就信写入, 别把"读不到"错报成"没写进去")
+    if (ALIGN_V !== null) {
+      try {
+        var als = String(t.strokeAlignment);
+        if (/INSIDE|CENTERED/.test(als) && (wantInside ? !/INSIDE/.test(als) : !/CENTERED/.test(als))) bad++;
+      } catch (eA7) {}
+    }
     if (v === 1 || v === -1) anyOk = true; else bad++;
   }
   out.r = (bad === 0 && anyOk) ? "acted" : "failed";
@@ -3788,8 +3807,10 @@ function pfTrapStrokeApply(pi, wPt, fc, k) {
 
 // 执行: 给专色填充图元加同色描边 + 描边叠印
 //   strokeMM: **描边宽度**(mm), 缺省 0.2。面板上填 0.2 就是 0.2, 没有隐含的 2 倍换算。
+//   align(v12.48): "center" 缺省(居中, 外扩宽的一半) / "inside"(内描边, 外侧不外扩)。
+//     ⚠ 只对新建的描边生效; 已有描边的对象照旧一个属性都不碰。
 //   半自动 —— 必须有选中对象才处理(只处理选中项及其组内子项)。
-function pfSpotTrap(strokeMM) {
+function pfSpotTrap(strokeMM, align) {
   var res = { ok: false };
   try {
     if (app.documents.length === 0) { res.error = "当前没有打开的文档，请先打开一个 AI 文件。"; return pfReturn(res); }
@@ -3798,6 +3819,7 @@ function pfSpotTrap(strokeMM) {
     if (!(swMM > 0)) swMM = 0.2;   // 缺省 0.2mm(≈0.1mm 扩边)
     if (swMM > 10) swMM = 10;      // 上限保护
     var wPt = swMM * MMPT;
+    var al = (align === "inside") ? "inside" : "center";   // v12.48
 
     var actedSpot = 0, actedCmyk = 0, already = 0, locked = 0, failed = 0;
     var whiteSkip = 0, otherSkip = 0, cmykFar = 0, textSkipped = 0, spotIdle = 0, strokeKept = 0;
@@ -3833,7 +3855,7 @@ function pfSpotTrap(strokeMM) {
       if (needSpot === 0) {
         res.ok = true;
         res.acted = 0; res.already = 0; res.locked = 0; res.failed = 0;
-        res.width = pfRound(swMM);
+        res.width = pfRound(swMM); res.align = al;   // v12.48
         res.message = (spots.length > 0)
           ? "未发现需要陷印的专色（" + spots.length + " 个专色都只与白色/空白相邻）。"
         : "未发现专色填充对象。";
@@ -3873,7 +3895,7 @@ function pfSpotTrap(strokeMM) {
       if (bi) { locked++; return; }
       // v11.102: 具体"怎么写这条描边"交给共用实现 —— 与「选中加描边」那颗按钮同一套,
       //   免得两条入口的取色 / 幂等 / 保护规则各写一遍然后走散。
-      var rr = pfTrapStrokeApply(pi, wPt, fc, k);
+      var rr = pfTrapStrokeApply(pi, wPt, fc, k, al);
       if (rr.r === "kept") strokeKept++;
       else if (rr.r === "acted") { if (k === "spot") actedSpot++; else actedCmyk++; }
       else if (rr.r === "already") already++;
@@ -3892,7 +3914,7 @@ function pfSpotTrap(strokeMM) {
     res.already = already; res.locked = locked; res.failed = failed;
     res.white = whiteSkip; res.cmykFar = cmykFar; res.other = otherSkip;
     res.spotIdle = spotIdle; res.strokeKept = strokeKept;
-    res.textSkipped = textSkipped; res.useSel = useSel; res.width = pfRound(swMM);
+    res.textSkipped = textSkipped; res.useSel = useSel; res.width = pfRound(swMM); res.align = al;   // v12.48
     res.pending = roots.length; res.fromPending = fromPending;
     var head = (res.acted > 0)
       ? "已加描边叠印：专色 " + actedSpot + " 个" +

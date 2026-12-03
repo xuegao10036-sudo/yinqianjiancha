@@ -1,6 +1,6 @@
 # 印前检查-雪糕
 
-当前版本 **v12.47** · [更新日志](更新日志.txt) · [MIT](LICENSE)
+当前版本 **v12.48** · [更新日志](更新日志.txt) · [MIT](LICENSE)
 
 Illustrator 里的印前自检面板：九张检查卡 + 一张处理前对照卡，从 `窗口 → 扩展功能 → 印前检查-雪糕` 打开。扫描与一键操作全在 Illustrator 内部完成，不依赖外部运行时。
 
@@ -175,7 +175,7 @@ Illustrator 里的印前自检面板：九张检查卡 + 一张处理前对照�
 
 ## 代码约定
 
-`localStorage` 键名统一收在 `js/main.js` 顶部的 `PF_KEYS` 表（19 个键，含只读兼容的 `cards0 / order0`）。新增存档项加一行、调用写 `localStorage.setItem(PF_KEYS.xxx, ...)`，别手写 `"pf_xxx"` 字面量 —— 回归 bt174 会拦。
+`localStorage` 键名统一收在 `js/main.js` 顶部的 `PF_KEYS` 表（20 个键，含只读兼容的 `cards0 / order0`）。新增存档项加一行、调用写 `localStorage.setItem(PF_KEYS.xxx, ...)`，别手写 `"pf_xxx"` 字面量 —— 回归 bt174 会拦。
 
 ## 安装（Windows）
 
