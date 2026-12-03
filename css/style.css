@@ -398,7 +398,16 @@ label.chk input[type="checkbox"] {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 6px 10px; color: #d6d6d6; font-size: 12px; /* v10.3: 13 -> 12px, 并入面板主档 */
 }
-.th-name { flex: 1 1 auto; min-width: 0; }
+/* v12.40: 右对齐 —— label 是 flex:1, 名称右边缘贴到距输入框 8px 的位置,
+   这样"名称 + 符号"读完就是一个短语("油墨总量 ≥"), 符号列也自然成一条竖线。
+   窄面板下宁可折行也不省略(tip 里有全文)。 */
+.th-name { flex: 1 1 auto; min-width: 0; text-align: right; }
+/* v12.40: 阈值符号(< / > / ≥)。颜色只给两条油墨 —— 与卡⑥ 的块色一一对应:
+   琥珀 #e8b93e = 「220~300 偏重」黄块, 红 #f06a55 = 「>N 超标」红块。
+   其余行灰色: 它们各自只有一档, 不需要用颜色区分。 */
+.th-op { margin-left: 6px; color: #9a9a9a; }
+.th-name.warn .th-op { color: #e8b93e; }
+.th-name.bad  .th-op { color: #f06a55; }
 .th-in {
   /* v12.39(雪糕: "设置里面的框对齐下吧, 比如里面的阈值框没必要那么长"):
      74 -> 60px —— 最宽的值也就 "330" / "0.05" / "2.12", 74 纯属浪费;

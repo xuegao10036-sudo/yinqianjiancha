@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-10";
+  var JS_BUILD = "20261203-11";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.39";
+  var JSX_BUILD = "12.40";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -356,18 +356,25 @@
   // 设置弹层里的阈值输入(顺序即界面顺序; step 只影响上下箭头粒度)
   //   ⚠ 这里只管**界面顺序**; 传给 jsx 的线序另由 TH_KEYS 决定(light 必须留在末位), 两者不必同序。
   //   ⚠ 填 0 仍会被 jsx 的 pfThApply 视为"回落默认"(填 0 = 静默用默认值), 想回默认请清空。
+  // v12.40(雪糕: "设置里面也可以改成<这种符号的")
+  //   label 只留**名词**, 方向全部交给 op 符号 —— 与卡面写法对齐(卡上是 "分辨率 <300ppi" /
+  //   "色版<5%" / "描边<0.1mm" / "油墨总量>300"), 一行读出来就是 "分母 + 符号 + 数值 + 单位"。
+  //   ⚠ 原来那套「低于 / 不足 / 细于 / 偏重 / 超标」是 4~5 个字, 而符号只占 8px;
+  //   ⚠ 8 行都有 op, 否则那行会像 v12.39 的 tiny 行一样被顶歪。
+  //   ⚠ cls 只给两条油墨: 琥珀 = 卡⑥ 黄块(220~300), 红 = 卡⑥ 红块(>300)。
   var TH_FIELDS = [
-    { k: "bleed",   label: "出血不足",       unit: "mm",  step: "0.5",  min: "0.1"  },
-    { k: "tiny",    label: "极小字号低于",   unit: "pt",  step: "0.5",  min: "0.5"  },
-    { k: "reso",    label: "图片分辨率低于", unit: "ppi", step: "1",    min: "1"    },
-    { k: "inkOk",   label: "油墨总量偏重",   unit: "",    step: "5",    min: "1"    },
+    { k: "bleed",   label: "出血",     op: "<", unit: "mm",  step: "0.5",  min: "0.1"  },
+    { k: "tiny",    label: "极小字号", op: "<", unit: "pt",  step: "0.5",  min: "0.5"  },
+    { k: "reso",    label: "分辨率",   op: "<", unit: "ppi", step: "1",    min: "1"    },
+    { k: "inkOk",   label: "油墨总量", op: "≥", cls: "warn", unit: "", step: "5", min: "1",
+      hint: "高于这个值就算「油墨偏重」—— 卡⑥ 里那块黄色的「油墨总量220~300」就是它；这块只是提醒，不算错误。" },
     // v11.114(雪糕选 A): inkWarn 加 hint —— 只挂到行 label 的 title 上, **不占行高**。
-    { k: "inkWarn", label: "油墨总量超标",   unit: "",    step: "5",    min: "1",
-      hint: "这一项只管「要不要报出来」——改它只影响卡⑥ 的「油墨总量>N」那一块。四色黑那条在下面单独一行，两条线各管各的、互不影响。" },
-    { k: "rbSum",   label: "四色黑转单黑",   unit: "%",   step: "5",    min: "1",
+    { k: "inkWarn", label: "油墨总量", op: ">", cls: "bad", unit: "", step: "5", min: "1",
+      hint: "高于这个值就算「油墨总量超标」—— 卡⑥ 里那块红色的「油墨总量>N」就是它。这一项只管「要不要报出来」；四色黑那条在下面单独一行，两条线各管各的、互不影响。" },
+    { k: "rbSum",   label: "四色黑",   op: "≥", unit: "%",   step: "5",    min: "1",
       hint: "判四色黑的门槛，也是「四色黑转单黑」那颗按钮的开关：C+M+Y+K 之和达到这个值就会被转成 C0 M0 Y0 K100。默认 330 —— 刚好把 C100/M100/Y100/K20(=320) 这类三色富黑挡在门外，不让它变成纯黑。调到 300 会把纯 CMY 三色黑也转掉，视觉变化更明显。" },
-    { k: "light",   label: "色版低于",       unit: "%",   step: "1",    min: "0.1"  },
-    { k: "thin",    label: "描边细于",       unit: "mm",  step: "0.05", min: "0.01" }
+    { k: "light",   label: "色版",     op: "<", unit: "%",   step: "1",    min: "0.1"  },
+    { k: "thin",    label: "描边",     op: "<", unit: "mm",  step: "0.05", min: "0.01" }
   ];
 
   function thParse(s) {   // "v2|3|300|..." -> {bleed:3, reso:300, ...}; 非数字/<=0 的项忽略
@@ -812,11 +819,16 @@
           : '<span class="th-unit">' + (f.unit || "") + "</span>";
         var stepHtml = (f.k === "tiny") ? tinyStep() : f.step;
         var minHtml = (f.k === "tiny") ? tinyMin() : f.min;
+        // v12.40: 符号紧跟数字, 不塞 label 外面 —— label 是 flex:1 且右对齐(见 .th-name),
+        //   所以 "名称 [符号]" 的符号永远停在距输入框 8px 的同一列, 8 行读下来是一条竖列。
+        //   ⚠ 裸 "<" 在 innerHTML 里会被当成标签开头, 必须走实体。
+        var opHtml = (f.op === "<") ? "&lt;" : (f.op === ">") ? "&gt;" : (f.op || "");
         h += '<div class="th-row">' +
-          // v11.114: label 上的 title 来自 TH_FIELDS 的 hint(目前只有 inkWarn 有)。
+          // v11.114: label 上的 title 来自 TH_FIELDS 的 hint。
           //   ⚠ 前半段 '<label class="th-name" for="th_' 必须保持原样 —— bt68 拿它做形态断言。
-          '<label class="th-name" for="th_' + f.k + '"' +
-          (f.hint ? ' title="' + esc(f.hint) + '"' : "") + ">" + esc(f.label) + "</label>" +
+          '<label class="th-name' + (f.cls ? " " + f.cls : "") + '" for="th_' + f.k + '"' +
+          (f.hint ? ' title="' + esc(f.hint) + '"' : "") + ">" + esc(f.label) +
+          '<span class="th-op">' + opHtml + "</span></label>" +
           '<input type="number" class="th-in" id="th_' + f.k + '"' +
           // v10.46(审查 P1-2 次要问题): min 0 -> 1 —— jsx 的 pfThApply 对 <=0 的值
           // 逐项回落默认(填 0 = 静默用默认值, 无任何提示); 想回默认直接清空
