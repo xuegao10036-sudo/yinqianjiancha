@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-13";
+  var JS_BUILD = "20261203-14";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.42";
+  var JSX_BUILD = "12.43";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -175,7 +175,7 @@
       return "<li>" + esc(n) + "</li>";
     }).join("");
     // v5.17: 按用户要求去掉括号说明与"检测方式"灰字,只留名单
-    // v11.82: 标题行必须带 .pf-exp-head（= flex），否则展开箭头的 margin-left:auto 失效,
+    // v11.82: 标题行必须带 .pf-exp-head(= flex)，否则展开箭头的 margin-left:auto 失效,
     //   列表超过 cap 行时箭头会紧贴在「个」字后面而不是靠右。
     //   ⚠ 整句包一层 <span>: .pf-exp-head 带 gap:8px, 裸文本会被 flex 拆成匿名 flex item,
     //     "缺失字体" / 数字 / "个" 之间各插 8px 间隙, 字句被拉开。包成**一个** item 就没事。
@@ -190,7 +190,7 @@
   // v4.3: 卡 1 的"CMYK/RGB"徽标配色必须只跟色彩模式状态走,不能继承卡片级别
   //       ——否则出血不足(黄)会把 CMYK 徽标染黄,看起来像"色彩模式有问题"
   function card(title, level, chipText, bodyHtml, chipLevel, extraChip, tip) {
-    // v11.42: 定位按钮从徽标**右侧**挪到**左侧**（雪糕要求）。放在 chip 之前即可 ——
+    // v11.42: 定位按钮从徽标**右侧**挪到**左侧**(雪糕要求)。放在 chip 之前即可 ——
     //   .chips 是 inline-flex + gap:6px，顺序决定左右，几何仍受 21×21 约束、卡头恒 37px。
     //   ⚠ 第 7 参 loc 与 locateBtn() 一并删除 —— 别再往回加: 卡头放定位按钮时,
     //     一颗按钮管整张卡, 和卡内分块统计对不上(卡④ 就是因此先撤的)。
@@ -370,14 +370,14 @@
       hint: "高于这个值就算「油墨偏重」—— 卡⑥ 里那块黄色的「油墨总量220~300」就是它；这块只是提醒，不算错误。" },
     // v11.114(雪糕选 A): inkWarn 加 hint —— 只挂到行 label 的 title 上, **不占行高**。
     { k: "inkWarn", label: "油墨总量", op: ">", cls: "bad", unit: "", step: "5", min: "1",
-      hint: "高于这个值就算「油墨总量超标」—— 卡⑥ 里那块红色的「油墨总量>N」就是它。这一项只管「要不要报出来」；四色黑那条在下面单独一行，两条线各管各的、互不影响。" },
+      hint: "高于这个值才算超标(卡⑥ 红块)。两条线各管各的，与下面的四色黑互不影响。" },
     { k: "rbSum",   label: "四色黑",   op: "≥", unit: "%",   step: "5",    min: "1",
-      hint: "判四色黑的门槛，也是「四色黑转单黑」那颗按钮的开关：C+M+Y+K 之和达到这个值就会被转成 C0 M0 Y0 K100。默认 330 —— 刚好把 C100/M100/Y100/K20(=320) 这类三色富黑挡在门外，不让它变成纯黑。调到 300 会把纯 CMY 三色黑也转掉，视觉变化更明显。" },
+      hint: "C+M+Y+K 之和 ≥ 此值即判「四色黑转单黑」，默认 330 能挡住 320 级三色富黑。" },
     // v12.41(雪糕: "色板小于5，这个色板总感觉不够直观，改成啥文案好呢")
     //   「色版」是印前术语(分色后的 C/M/Y/K 四块版), 光看这两个字看不出"什么低于 5%"。
     //   补上「网点」—— 低于 5% 说的是这一色版的**网点面积率**, 也就是这个颜色几乎印不出来。
     { k: "light",   label: "色版网点", op: "<", unit: "%",   step: "1",    min: "0.1",
-      hint: "CMYK 里任何一个色版的网点低于这个值，这一色就基本印不出来（颜色会偏、渐变会断层）—— 卡⑥ 的「色版网点<5%」块就是它。5% 是印厂常见的「最浅还能稳定印出来」的下限。" },
+      hint: "某色版网点低于此值就印不出来(颜色偏、渐变断层)。卡⑥ 黄块即此项; 5% 是印厂常见下限。" },
     { k: "thin",    label: "描边",     op: "<", unit: "mm",  step: "0.05", min: "0.01" }
   ];
 
@@ -1857,7 +1857,7 @@
     if (embN === 0 && linkedN === 0 && rs.total === 0 && !rsIncomplete) {
       iHtml = '无图片。';
     } else {
-      // 段 1 的标题行用 .ink-block（不是 .row-head）—— 两个理由:
+      // 段 1 的标题行用 .ink-block(不是 .row-head)—— 两个理由:
       //   ① 它是卡体首元素, CSS 的 `.card-body > :first-child{margin-top:0}` 会吃掉
       //      .ink-block 的 8px 上边距, 卡头间距与其它卡一致, 不会白多 8px;
       //   ② 段 2 的标题行也是 .ink-block, 它前面是 <ul>, 于是自动拿到 8px 上边距,
@@ -2022,7 +2022,7 @@
         //   ⚠ **不要再硬编码这个数**: 前端现在有它的镜像(TH_KEYS 末位), 写死必然与设置又走散。
         '<button class="btn-action" id="btnRbK100" title="与上面的「油墨总量>' + thv("inkWarn") +
         '」是两条线：四色黑只看 C+M+Y+K 之和是否 >=' + thv("rbSum") +
-        '%，不看单个通道的深浅（这个数在设置里可改）。本按钮处理 ' + rbN +
+        '%，不看单个通道的深浅(这个数在设置里可改)。本按钮处理 ' + rbN +
         ' 处填充/描边 (含文字描边)，转为 C0 M0 Y0 K100；只改颜色，不改叠印">四色黑转单黑</button>' +
         '</div>';
     }
@@ -2395,7 +2395,7 @@
       if (tLock > 0) tWhy.push(tLock + " 个锁定");
       if (tWhite > 0) tSkip.push("白色块 " + tWhite);
       if (tText > 0) tSkip.push("文字 " + tText + " 处");
-      var tWhyStr = tWhy.length ? "，另有 " + tWhy.join("、") + "（不加）" : "";
+      var tWhyStr = tWhy.length ? "，另有 " + tWhy.join("、") + "(不加)" : "";
       var tSkipStr = tSkip.length ? "；" + tSkip.join("、") + "跳过" : "";
       if (tTotal > 0) {
         if (tNeed > 0) {
@@ -2424,7 +2424,7 @@
           //   用雪糕自己叫的名字更顺口; title 里保留"自动选中"的完整说明。
           tHtml += '<div class="action-row">' +
             '<button class="btn-action" id="btnSpotTrap"' +
-            ' title="自动选中需加描边的专色 + 贴着专色的四色，并给它们加同色描边 + 描边叠印（整圈描边：贴白那侧也会外扩）；本来就有其他颜色描边的对象不动">' +
+            ' title="自动选中需加描边的专色 + 贴着专色的四色，并给它们加同色描边 + 描边叠印(整圈描边：贴白那侧也会外扩)；本来就有其他颜色描边的对象不动">' +
             '一键加描边叠印</button></div>';
         } else {
           // 有专色, 但没有一个需要处理(只贴白 / 已有别色描边 / 锁定)。
@@ -2440,9 +2440,9 @@
         }
       } else {
         // v12.8(雪糕): 空态与其余七卡统一成"一句话" —— 原先这里拖着两行适用范围
-        //   （本卡只处理「填充为专色」的图元…），在 300px 面板里独占两行，是整页唯一
+        //   (本卡只处理「填充为专色」的图元…)，在 300px 面板里独占两行，是整页唯一
         //   一个空态不极简的卡。适用范围不是"每次扫完都要读"的信息 ⇒ 挪到整卡悬停提示。
-        //   ⚠ 文案里的括注用半角（main.js 正文禁全角括号, bt v9.9 守着）。
+        //   ⚠ 文案里的括注用半角(main.js 正文禁全角括号, bt v9.9 守着)。
         tHtml = '<span class="dim">没有专色填充对象。</span>';
         tTip = "只处理「填充为专色」的图元，以及贴着专色的四色图元；渐变 / 图案 / 文字不处理。";
       }
@@ -2491,12 +2491,12 @@
         // jsx 侧读 pageItems 抛了异常(层被占用/损坏) —— 与"空层"分开报, 别让用户以为图没了。
         sLevel = "warn";
         sChip = "读不到";
-        sHtml += '<div class="dim">层在，但读不到里面的内容（可能正被其它程序占用）。点重建可恢复。</div>';
+        sHtml += '<div class="dim">层在，但读不到里面的内容(可能正被其它程序占用)。点重建可恢复。</div>';
       } else if (!(sn.rasters > 0)) {
         // 层在、但没有栅格图: 用户手动清空过。仍然给"重建", 不然只能自己删层。
         sLevel = "warn";
         sChip = "空层";
-        sHtml += '<div class="dim">这一层里没有栅格图（可能被手动删掉了），点重建即可恢复。</div>';
+        sHtml += '<div class="dim">这一层里没有栅格图(可能被手动删掉了)，点重建即可恢复。</div>';
       }
       sHtml += opRow();
       // 只有"输入框的值和层里实际值不一致"才提示 —— 一致时这句话纯属噪声。
@@ -2513,14 +2513,14 @@
         sHtml += '<div class="trap-row"><label class="trap-lb">灵敏度</label>' +
           '<span class="ovp-seg" id="diffSeg" title="当前: 阈值 ' + dp.th +
           ' · 块命中 ' + dp.hit + ' · 最小块 ' + dp.minb +
-          '（阈值/块命中/最小块越大 = 判定越钝、框越少）">' +
+          '(阈值/块命中/最小块越大 = 判定越钝、框越少)">' +
           '<i data-s="0"' + (DIFF_SEN === 0 ? ' class="on"' : '') + '>少圈</i>' +
           '<i data-s="1"' + (DIFF_SEN === 1 ? ' class="on"' : '') + '>标准</i>' +
           '<i data-s="2"' + (DIFF_SEN === 2 ? ' class="on"' : '') + '>多圈</i>' +
           '</span></div>';
         // v11.109: 「忽略细边」—— 勾上后腐蚀跑两遍, 不再圈 0.2mm 那种细描边
         sHtml += '<div class="chk-row"><label class="chk"' +
-          ' title="勾上后，宽度 ≤0.2mm 的细边变化（比如本面板刚给专色加的那圈描边）不再圈出来。' +
+          ' title="勾上后，宽度 ≤0.2mm 的细边变化(比如本面板刚给专色加的那圈描边)不再圈出来。' +
           '代价：真正的细微改动也可能被一并忽略——要抓小改动就把勾去掉、并切到「多圈」">' +
           '<input type="checkbox" id="chkDiffEdge"' + (DIFF_EDGE ? ' checked' : '') + '>' +
           ' 忽略 0.2mm 以内的细边</label></div>';
@@ -3379,7 +3379,7 @@
       }
       var dp = diffParams();
       seg.title = "当前: 阈值 " + dp.th + " · 块命中 " + dp.hit + " · 最小块 " + dp.minb +
-        "（阈值/块命中/最小块越大 = 判定越钝、框越少）";
+        "(阈值/块命中/最小块越大 = 判定越钝、框越少)";
     }
     showNotice("灵敏度已切到" + (sNum === 0 ? "「少圈」" : sNum === 1 ? "「标准」" : "「多圈」") +
       "，点「比对变化」看新结果。");
@@ -3444,8 +3444,8 @@
   }
 
   // 事件委托: 处理动态生成的按钮
-  //   ⚠ 状态存 data-pf-open（"0"/"1"），不靠 classList —— 假 DOM 节点未必有 classList。
-  //   ⚠ 明细节点用 nextElementSibling 取，不用 querySelector（理由见调用处注释）。
+  //   ⚠ 状态存 data-pf-open("0"/"1")，不靠 classList —— 假 DOM 节点未必有 classList。
+  //   ⚠ 明细节点用 nextElementSibling 取，不用 querySelector(理由见调用处注释)。
   function toggleMsDetail(box) {
     var open = box.getAttribute("data-pf-open") === "1";
     var det = box.nextElementSibling;
