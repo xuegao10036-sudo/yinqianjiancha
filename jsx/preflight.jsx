@@ -52,7 +52,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.28";
+var PF_BUILD = "12.34";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -279,9 +279,33 @@ function pfSnippet(tf) {
   } catch (e) { return "(文本)"; }
 }
 
-// v11.73(雪糕): 文本溢出检测已**整体移除** —— "还是不行，检测不出来，彻底删掉这个功能吧"。
-//   ⇒ 别再把它加回来。要确认字有没有排出来, 在 AI 里选中文本框看溢出标记;
-//     而未排出来的字必然同时是"未转曲", 卡③ 的未转曲清单已经覆盖了这批框。
+// v12.29(雪糕选 B): 文本溢出检测重新加回, 判据换成"字符数对账" —— 去掉空白后比长度。
+//   v11.60~v11.73 那三轮(overflows 属性 / 段数近似 / 去回车对账)失败在管道不在算不出:
+//   当时的探针标定是有效的(装得下 16==16、溢出 216<286), 但面板零命中时整块不渲染 ⇒ 看不见。
+//   ⚠ 只判区域文字: 点文字框会跟着文字长, 不存在溢出。
+//   ⚠ 返回值三态(对象/对象/null), null = 读不出, 绝不能静默折成"没溢出"。
+// v12.31(真机探针): **不要再拿 nextFrame 排除"串接中间帧"** —— AI 28 实测单文本帧的文档里
+//   nextFrame 也返回一个 TextFrame(而 doc.textFrames.length 只有 1), v11.71 就是据此把正常帧
+//   全排除掉的。而且这个防护本来就没必要: 中间帧的 contents 只含本帧的字、排得下 ⇒ 差额恒 0,
+//   天然不误报; 真正放不下的字只会出现在串接末帧, 那一帧的差额就是溢出的字数。
+//   ⚠ 别再加"末行基线越界"做兜底: 真机 Line.baseline 读到的是 undefined, 这条路根本不通。
+function pfStripWs(s) {
+  return String(s).replace(/[\s\r\n\x03]/g, "");
+}
+function pfOversetInfo(tf) {
+  try {
+    if (tf.kind !== TextType.AREATEXT) return { over: false, diff: 0 };
+    var all = pfStripWs(tf.contents);
+    var lns = tf.lines;
+    var ln = lns.length;
+    // 有字却零行: 没有行对象可对账。按最严重情况算溢出 —— 报"干净"才是假阴性。
+    if (ln === 0) return { over: all.length > 0, diff: all.length };
+    var vis = "";
+    for (var i = 0; i < ln; i++) vis += lns[i].contents;
+    var d = all.length - pfStripWs(vis).length;
+    return { over: d > 0, diff: d > 0 ? d : 0 };
+  } catch (e) { return null; }
+}
 function pfObjName(it) {
   try { if (it.name && it.name !== "") return '"' + it.name + '"'; } catch (e) {}
   return "";
@@ -336,6 +360,24 @@ function pfOvpClass(c) { return pfOvpClass2(c, null); }
 function pfOvpClass2(c, info) {
   var o = null;
   try { o = (info && info._o) ? info._o : pfInkSum(c); } catch (e) {}
+  // v12.29(雪糕 2026-12-02): 全局印刷色(SpotColor 壳 + colorType===PROCESS)**先**按实际
+  //   四通道归类, 不能落进下面的 spot 桶 —— 那颗全局 black(C0M0Y0K100) 是单黑, 不是专色。
+  //   pfInkSum 只认 typename ⇒ 它一律报 type:"spot", 而下面的 spot 分支是提前 return,
+  //   单黑判定(:if(pfIsK100Raw))永远走不到 —— 这就是"分级版显示成专色"的直接原因。
+  //   ⚠ 只对 spot 生效: 真专色 pfCMYKView 返 null(走原路径, 一个都不会被转掉),
+  //     渐变/图案 pfEffCMYK 也返 null, RGB 不受影响。
+  if (o && o.type === "spot") {
+    var v = null;
+    try { v = pfCMYKView(c); } catch (eCv) {}
+    if (v) {
+      var vs = 0;
+      try { vs = v.cyan + v.magenta + v.yellow + v.black; } catch (eVs) { vs = 0; }
+      var vd = pfCMYKDesc(v);
+      if (vs < 1) return { cls: "white", desc: vd, white: true };
+      if (pfIsK100Raw(c)) return { cls: "k100", desc: vd, white: false };
+      return { cls: "color", desc: vd, white: false };
+    }
+  }
   if (!o) {
     // pfInkSum 返 null: 无填充/描边(NoColor)或读不出 —— 归专色类兜底(不误判为白/黑)
     return { cls: "spot", desc: pfOvpInfoDesc(c), white: false };
@@ -354,14 +396,20 @@ function pfOvpClass2(c, info) {
 }
 // v10.14: 单黑原值判定 —— 直接读颜色对象原值, 不解析显示串。
 //   CMYK: C/M/Y 均 < 1 且 K >= 100; Gray: gray >= 100。
+// v12.29(雪糕 2026-12-02): 改走「实际四通道视图」pfCMYKView(见下方 pfEffCMYK 之后) ——
+//   全局印刷色(色板勾了「全局色」的 black, DOM 里是 SpotColor 壳 + colorType===PROCESS)
+//   也要算单黑。旧实现 `if (tn !== "CMYKColor") return false` 把它直接否掉, 于是:
+//     ① 分级版把它归进「专色」桶(数字错位);
+//     ② 「单黑加叠印」pfColorMatchMode(c,"k100") 一个都不命中;
+//     ③ k100Todo 数不出来 —— 而四色黑那条路(pfEffCMYK)是认它的, 两套口径不一致。
+//   ⚠ 判定条件一字未改(C/M/Y < 1 且 K >= 100), 只是"读哪四通道"换了来源 ⇒
+//     纯黑但不是 K100(如 80% 黑)仍不算单黑, 半调黑不会被拉进来加叠印。
+//   ⚠ 真专色(colorType===SPOT) pfEffCMYK 返 null ⇒ 仍然不是单黑, 一个都不会被误加。
 function pfIsK100Raw(c) {
   try {
-    var tn = "";
-    try { tn = c.typename; } catch (et) { return false; }
-    if (tn === "GrayColor") return (c.gray >= 100);
-    if (tn !== "CMYKColor") return false;
-    var cy = c.cyan, mg = c.magenta, yl = c.yellow, bk = c.black;
-    return (cy < 1 && mg < 1 && yl < 1 && bk >= 100);
+    var v = pfCMYKView(c);
+    if (!v) return false;
+    return (v.cyan < 1 && v.magenta < 1 && v.yellow < 1 && v.black >= 100);
   } catch (e) { return false; }
 }
 function pfOvpInfoDesc(c) {
@@ -397,6 +445,38 @@ function pfEffCMYK(c) {
     var f = (c.tint === undefined ? 100 : c.tint) / 100;
     return { cyan: base.cyan * f, magenta: base.magenta * f, yellow: base.yellow * f, black: base.black * f };
   } catch (e2) { return null; }
+}
+
+// ============================================================
+// v12.29(雪糕 2026-12-02): 「实际四通道」统一视图
+//   同一个单黑在 DOM 里有两种载体, 起因是**全局色**:
+//     · CMYK 0/0/0/100 ......................... CMYKColor
+//     · 全局 black(色板选项里「印刷色」+ 勾了「全局色」)
+//       → SpotColor 壳, spot.colorType === ColorModel.PROCESS, tint === 100
+//     颜色面板上显示「T 浓淡滑块 + 色板名」的就是后者(色彩面板不显示 CMYK 四滑块)。
+//   pfRichBlackChk 早就通过 pfEffCMYK 认这种壳, 但 pfIsK100Raw / pfFillKind 各写了一套
+//   typename 分支, 只认 CMYKColor ⇒ 相互矛盾(四色黑处理得了、单黑认不出来)。
+//   ⇒ 凡"要算四通道"的判定统一走这里, 别再各写一份分支。
+//   返回 {cyan,magenta,yellow,black}(可能带小数; 全局色已按 tint 折算) 或 null。
+//   ⚠ 返回的可能是**颜色对象本身**(CMYKColor 原样返回, 零拷贝、零行为变化)。
+function pfCMYKView(c) {
+  if (!c) return null;
+  var tn = "";
+  try { tn = c.typename; } catch (e0) { return null; }
+  if (tn === "CMYKColor") return c;
+  if (tn === "GrayColor") {
+    var g = 0;
+    try { g = c.gray; } catch (e1) { return null; }
+    return { cyan: 0, magenta: 0, yellow: 0, black: g };
+  }
+  return pfEffCMYK(c);   // SpotColor: 全局印刷色按 tint 折算; 真专色 / 套版色 / 纸色 → null
+}
+// 显示串。⚠ 只在"全局色换归类"那一处用 —— CMYK/Gray 仍沿用 pfInkSum 的原 desc,
+//   否则灰度对象的显示会从「K100」变成「C0 M0 Y0 K100」, 属无谓的界面漂移。
+function pfCMYKDesc(v) {
+  if (!v) return "(无)";
+  return "C" + Math.round(v.cyan) + " M" + Math.round(v.magenta) +
+         " Y" + Math.round(v.yellow) + " K" + Math.round(v.black);
 }
 
 // 判四色黑: 命中 true, 否则 false。
@@ -912,6 +992,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // v5.15: 极小字号(<6pt)统计,样本带文字内容
     // v10.2: 只剩一档 —— <TINY_PT 即计入(标红)
     var tiny = { count: 0, samples: [] };
+    // v12.29: 文本溢出统计。failed = 读不出的帧数 —— 必须报出去, 否则"没报"与"没跑"同形。
+    var overset = { count: 0, failed: 0, samples: [], truncated: false };
     var seen = {};
 
     // 油墨总量规则(v10.1, 阈值可调): total < INK_OK 无问题; INK_OK ~ INK_WARN 偏重(黄); > INK_WARN 超标(红)
@@ -929,7 +1011,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       //     否则"四色黑 ⊄ 油墨超标", 卡上两个块会互相矛盾。
       richBlack: { count: 0 },
       // v8.3: 叠印——文字(字符级) + 图形(pageItem 级) 共用一个池,count 为全量真值
-      overprint: { count: 0, white: 0, whiteClass: 0, k100: 0, k100Todo: 0, spot: 0, color: 0, text: 0, path: 0, locked: 0, samples: [], truncated: false }
+      overprint: { count: 0, white: 0, whiteClass: 0, k100: 0, k100Todo: 0, spot: 0, color: 0, text: 0, path: 0, locked: 0, samples: [], truncated: false },
+      // v12.29: 文档 XMP 的 HasVisibleOverprint 标记(true/false/null=读不出)。只用于交叉校验, 不参与判定。
+      ovpXmp: null
     };
 
     // 按阈值归类,并记录样本(v5.6/B2: 文字/路径各自独立)
@@ -1350,7 +1434,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       if (tn === "TextFrame") {
         if (!skipBleed) bleedOf(it, false); // v5.25 出血先于配额;v10.0 剪枝子树跳过出血
         // v4.8: 配额检查前置,totalText 只统计实际扫描数(原在配额前++,超限仍虚增)
-        if (!underQuota("text")) { fonts.truncated = true; black.overprint.truncated = true; return; } // v10.35: 叠印同步挂截断; v11.60: 溢出同步
+        if (!underQuota("text")) { fonts.truncated = true; black.overprint.truncated = true; overset.truncated = true; return; } // v12.29: 溢出同步挂截断
         if (CK.ft) fonts.totalText++; // v10.0: 卡③关 ⇒ 不计文本总数
         // v8.5: characterAttributes 只解析一次 —— 原实现每步都重新解析
         //   textRange.characterAttributes(字体名 / 字号 / 填充色给油墨 / 填充色给极浅 / 叠印 共 5 遍),
@@ -1383,6 +1467,13 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
               if (tiny.samples.length < SAMPLE_CAP) tiny.samples.push({ t: getSnip(), pt: pfRound(fsz) }); // v10.43(P3-1): 硬编码 5 → SAMPLE_CAP
             }
           } catch (eSz) {}
+          // v12.29: 文本溢出(只对区域文字; 判据与三态说明见 pfOversetInfo)
+          var ovi = pfOversetInfo(it);
+          if (ovi === null) overset.failed++;
+          else if (ovi.over) {
+            overset.count++;
+            if (overset.samples.length < SAMPLE_CAP) overset.samples.push({ t: getSnip(), d: ovi.diff });
+          }
         }
         var rtx = null, fcTx = null;
         if (CK.ik) {
@@ -1674,6 +1765,21 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // v5.16: v5.10~v5.12 的诊断量(res.fontDiag/文档级扫描/命中明细)已随根因
     // 确诊(占位条目)整体移除,检查耗时回到 v5.9 水平;占位条目过滤(pfIsFontMissing)保留。
     fonts.outlined = (fonts.totalText === 0);
+    // v12.29(雪糕): XMP 交叉校验 —— Illustrator 自己把"有没有可见叠印"写进文档元数据
+    //   <xmpTPg:HasVisibleOverprint>。拿它跟我们的扫描结果对账: 标记说有、我们扫出 0 处,
+    //   说明叠印这条链路可能整条失效(属性名不对/口径错) —— 这种"看着在查其实查不出"必须让用户看见。
+    //   ⚠ **只校验不短路**: 卡⑦ 的 k100Todo(没加叠印的单黑)恰恰在全文档无叠印时才有意义,
+    //     用 XMP 短路会把它归零(那正是 v12.17 要的功能)。提速收益远小于漏报风险, 故不短路。
+    //   ⚠ 标签三态要分开: True / False / 没有该标签(未保存或老文档) —— 后者不表态, 不下发。
+    if (CK.ov) {
+      try {
+        var xsOvp = doc.XMPString;
+        if (xsOvp) {
+          if (xsOvp.indexOf("<xmpTPg:HasVisibleOverprint>True</xmpTPg:HasVisibleOverprint>") > -1) black.ovpXmp = true;
+          else if (xsOvp.indexOf("<xmpTPg:HasVisibleOverprint>False</xmpTPg:HasVisibleOverprint>") > -1) black.ovpXmp = false;
+        }
+      } catch (eXOvp) {}
+    }
     res.fonts = fonts;
     res.black = black;
     // v8.1: 链接图范围统计已移出主流程 —— 旧版这里每轮都跑一次 pfCountAllLinks(doc)
@@ -1683,6 +1789,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     res.resolution = reso;
     res.symbols = symbols;
     res.tiny = tiny; // v5.15: 极小字号统计
+    res.overset = overset; // v12.29: 文本溢出统计
     res.hiddenText = hiddenText; // v5.21: 隐藏文字统计
 
     // 实际出血汇总: 每个画板独立判定;v4.2 起空画板也判定(按 0 出血计入"不足")
@@ -3174,7 +3281,16 @@ function pfFillKind(c) {
   if (!c) return "other";
   var t = "";
   try { t = c.typename; } catch (e) { return "other"; }
-  if (t === "SpotColor") return pfIsNoInkSpot(c) ? "white" : "spot";   // v11.96: 纸色/白色算白
+  if (t === "SpotColor") {
+    // v11.96: 纸色 / 白色 / 0% 网点 / 全局 Process 全 0 ⇒ 不上墨, 算白(且把上下墨层隔开)
+    if (pfIsNoInkSpot(c)) return "white";
+    // v12.29(雪糕 2026-12-02): **全局印刷色按实际 CMYK 归四色, 不归专色**。
+    //   否则这颗全局 black 会走专色那条路拿到陷印描边 —— 而 v12.18 明令「单黑一律不加
+    //   陷印描边」, 那道保护只对 k === "cmyk" 生效, 于是条码 / 黑字被糊粗, 正是要避免的事。
+    //   真专色 pfEffCMYK 返 null ⇒ 仍是 "spot", 陷印规则一个都没被放宽。
+    try { if (pfEffCMYK(c)) return "cmyk"; } catch (e5) {}
+    return "spot";
+  }
   if (t === "CMYKColor") {
     try {
       if (Math.abs(c.cyan) < 0.01 && Math.abs(c.magenta) < 0.01 &&
@@ -4795,6 +4911,19 @@ function pfLocCollect(doc, n, out, sub) {
   //     三个集合逐个按下标索引反而更慢 —— v11.33 实测集合索引 476ms vs 树递归 7.9ms。
   if (n === 3) {
     // 未转曲的必然还是 TextFrame(转曲后已变 Path/Group)
+    // v12.32(雪糕): sub="ovs" —— 只选溢出的那批。判据必须与卡③ 同源(pfOversetInfo),
+    //   否则面板写着「溢出文本框 1 个」、按钮却把 73 个框全选中, 与卡⑥⑦ 块内按钮的
+    //   "只选这一块"口径对不上(卡⑦ 那种"卡说分两类、按钮选全部"就是反例)。
+    //   ⚠ ③ 不进扫描缓存(见「扫描缓存」一节), 这里是实扫: 每个框都要读 contents + lines,
+    //     百帧量级约几十毫秒, 与点一下的体感相当; 别为提速把它挪进缓存 ——
+    //     缓存是检查轮的快照, 用户改完文字再点定位会选到过期结果。
+    if (sub === "ovs") {
+      pfLocTake(doc, "textFrames", out, function (it) {
+        var oi = pfOversetInfo(it);
+        return !!(oi && oi.over);
+      });
+      return;
+    }
     pfLocTake(doc, "textFrames", out, null);
     return;
   }
@@ -4840,7 +4969,8 @@ var PF_LOC_LAYER_CAP = 5;
 //   白名单在 panel 端 onLocate 已校验一次, 这里再兜一次: 拼进 evalScript 的
 //   参数只可能落在这四个值或空串上。
 function pfLocSubOk(sub) {
-  return (sub === "over" || sub === "heavy" || sub === "light" || sub === "thin") ? sub : "";
+  // v12.32: 加 "ovs" = 卡③「只看溢出的文本框」(与卡⑥ 的 over 区分开)
+  return (sub === "over" || sub === "heavy" || sub === "light" || sub === "thin" || sub === "ovs") ? sub : "";
 }
 function pfLocate(n, sub) {
   var res = { ok: false };

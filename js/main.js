@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261201-10";
+  var JS_BUILD = "20261203-05";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.28";
+  var JSX_BUILD = "12.34";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1580,9 +1580,56 @@
     if (mixF > 0) fHtml += '<div class="dim">另有 <b class="warn-t">' + mixF +
       '</b> 个文本框含多种字体(或字体名读不出)，未参与缺失字体检测。</div>';
 
-    // v11.73(雪糕): 文本溢出块已整体删除 —— "还是不行，检测不出来，彻底删掉这个功能吧"。
-    //   卡③ 从此不再有这一块, 也不再读 d.overset。理由与善后见 preflight.jsx 顶部说明。
-    //   ⚠ 别再在卡头补"溢出"徽标: 卡③ 三颗徽标 + 定位按钮实测已占 253.9px(可用宽 300px)。
+    // v12.29(雪糕选 B): 文本溢出块重新加回 —— 判据换成"字符数对账", 见 jsx 的 pfOversetInfo。
+    //   ⚠ v12.33 起卡头补一颗"溢出"徽标(三态, 见下方 ovsChip)。v12.29 当时不补的理由是
+    //     "三颗徽标 + 卡头定位按钮已占 253.9px(可用宽 300px)"; v12.20 把定位按钮移进正文后
+    //     卡头只剩三颗, 才有位置。实测 4 颗在默认 420px 宽下占 329.3px(标题仍留 28px 全额),
+    //     260px 极窄时靠 v11.66 的收缩省略兜底, 不会整颗消失。
+    //   ⚠ "读不出"必须单独说出来 —— 只报"无溢出"而把读不出的帧吞掉, 正是 v11.60~v11.73 的病根。
+    //   ⚠ 旧 jsx 没有 d.overset ⇒ 整块不出现, 面板行为与本版前完全一致。
+    var ovs = d.overset || null;
+    var ovsN = (ovs && ovs.count) ? ovs.count : 0;
+    var ovsFail = (ovs && ovs.failed) ? ovs.failed : 0;
+    if (ovsN > 0) {
+      // v7.1 口径沿用: 省略号交给 .nm 自己降级, li 用 kv2 而不是 trunc。
+      // v12.32(雪糕): 行尾补定位按钮, 只选溢出的这批(jsx 侧 n=3 / sub=ovs)。
+      fHtml += rowHead("溢出文本框 <b class=\"bad-t\">" + ovsN + "</b> 个",
+        ovsN > ovs.samples.length ? capHint("个") : "",
+        locBtnAt(3, "ovs", "选中所有溢出的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
+        '<ul class="list">' + ovs.samples.map(function (s) {
+          return '<li class="kv2" title="' + esc(s.t) + "  溢出 " + s.d + " 字\">" +
+            '<span class="nm">' + esc(s.t) + "</span>" +
+            '<span class="vl">+' + s.d + " 字</span></li>";
+        }).join("") + "</ul>";
+      if (ovsFail > 0) {
+        fHtml += '<div class="dim">另有 <b class="warn-t">' + ovsFail + "</b> 个文本框读不出是否溢出。</div>";
+      }
+      fLevel = "bad";
+    } else if (ovsFail > 0) {
+      // 有读不出的帧却零命中 —— 不能说"无溢出"(那会变成假阴性), 只能说"没查全"。
+      // v12.32(雪糕): 走 rowHead 而不是裸文本 —— 裸文本没有上边距, 会紧贴上面的字体列表;
+      //   而命中态那一行是 row-head(8px 上边距), 两个状态的块间距就不一致了。
+      fHtml += rowHead("文本溢出未查全：<b class=\"warn-t\">" + ovsFail + "</b> 个文本框读不出。", "");
+      fLevel = "bad";
+    }
+    // v12.34(雪糕): 零命中时正文那行「无文本溢出。」**删掉** —— 结论已经收到卡头的绿徽标里,
+    //   正文再写一遍就是同一句话说两次(而且它是一整行, 白占 22px 高)。
+    //   ⚠ 全转曲时不挂徽标(文档里没有文本框, 溢出无从谈起), 那时"没有溢出"由「已转曲」承担。
+
+    // v12.33/34: 溢出状态上卡头 —— **三态一颗**, 位置固定在徽标最右。
+    //   未转曲: 无溢出 = 绿「无溢出」/ 有溢出 = 红「溢出 N 个」/ 读不出 = 黄「未查全」。
+    //   已转曲: 一颗都不挂 —— 没有文本框, 绿「无溢出」跟「已转曲」并列是纯冗余(雪糕点名去掉)。
+    //   ⚠ 第三态为什么只写"未查全"三个字: 4 颗徽标在默认 420px 下, 5 字版「溢出未查全」
+    //     实测 332.5px, 加上标题 27.5 + 卡头内距 30 = 正好 360 的可用宽 ⇒ 差 0.5px 就出省略号。
+    //     收到 3 字(316px)后留 24px 余量; "未查全"指的就是这卡的溢出检查没做全,
+    //     正文「文本溢出未查全：N 个文本框读不出。」把话说全。
+    //   ⚠ 旧 jsx 没有 d.overset ⇒ 不挂, 面板行为与本版前完全一致。
+    var ovsChip = "";
+    if (ovs && (ovsN > 0 || ovsFail > 0)) {
+      ovsChip = ovsN > 0 ? chip("bad", "溢出 " + ovsN + " 个") : chip("warn", "未查全");
+    } else if (ovs && !d.fonts.outlined) {
+      ovsChip = chip("ok", "无溢出");
+    }
 
     // v5.15: 极小字号,并入字体卡底部
     // v10.2: 合并为一档 —— 只有"小于阈值"这一条判定, 且直接标红(原先 <6 黄 / <5 红两级)。
@@ -1616,9 +1663,11 @@
     // v5.22: 文案理顺——隐藏文字必然未转曲(转曲了就不是文本框),直接说明
     // v5.24: 不再单列"隐文 N"徽标(并入下方合并计数);未转曲分支保留"勾选显示全部"引导
     if (htx && !d.fonts.outlined) {
-      fHtml += '另有 <b class="warn-t">' + htx.count + "</b> 个隐藏文字未转曲" +
+      // v12.32(雪糕): 包进 rowHead —— 这是一整块"隐藏文字"的结论, 不是上一条样本的附注;
+      //   裸文本没有上边距, 会紧贴上面「小于 N pt 的文本」的样本列表(雪糕圈的正是这类)。
+      fHtml += rowHead('另有 <b class="warn-t">' + htx.count + "</b> 个隐藏文字未转曲" +
         (htx.missingCount > 0 ? "(缺字体 <b class='bad-t'>" + htx.missingCount + "</b> 个)" : "") +
-        '，勾选「显示全部」可一并转曲。';
+        "，勾选「显示全部」可一并转曲。", "");
       // v10.39: 500 不再写死 —— 改读 jsx 下发的 htx.cap(唯一真源 = PF_TH_DEF.htCap)
       if (htx.truncated) fHtml += '<div class="dim">(仅列出前 ' + htx.cap + " 个)</div>";
     }
@@ -1644,7 +1693,7 @@
     }
     // v11.41: 有未转曲文字或缺字体 → 正文给定位按钮 (pfLocate(3) 选中全部 TextFrame)
     // v12.20: 按钮已在上面插进正文(未转曲行 / 缺失字体行), 卡头不再挂 —— 这里不再算 fLoc。
-    return scanCk[2] ? card("字体", fLevel, fChip, fHtml, fChipLevel, missChip + tinyChip)
+    return scanCk[2] ? card("字体", fLevel, fChip, fHtml, fChipLevel, missChip + tinyChip + ovsChip)
     : "";
   }
 
@@ -1995,11 +2044,20 @@
     } else {
       oHtml = '无叠印。';
     }
+    // v12.29(雪糕): XMP 交叉校验 —— Illustrator 自己把「有没有可见叠印」写进文档元数据,
+    //   拿它跟扫描结果对账: 元数据说"有"、我们一处都没扫到 ⇒ 叠印这条链路可能整条失效。
+    //   ⚠ 只在"确定扫完(未截断)且零命中"时才说, 截断时本来就已经报"未完成"了。
+    //   ⚠ 旧 jsx 没有 ovpXmp 键 ⇒ undefined, `=== true` 恒假, 面板行为与本版前完全一致。
+    //   ⚠ 这是一条**提示**不是结论: 文档改过叠印但没保存时元数据可能陈旧, 故不升卡片级别、不加徽标。
+    var ovpXmpHint = (ovpN === 0 && !ovpTrunc && d.black.ovpXmp === true)
+      ? '<div class="dim">文档元数据标记为「含可见叠印」，但本次未检出叠印对象。若文档确有叠印，请复核此项检测。</div>'
+      : "";
     // v11.101(雪糕): 原先这里有一行「隐藏对象与图层不参与叠印检查。」挂在按钮下面 ——
     //   **整行删掉**。点按钮弹的确认框里本来就写着同一句("隐藏对象与图层不参与叠印检查,
     //   本操作也不会改动它们"), 卡片上再留一遍属于重复, 还白占一行高度。
     //   ⚠ 口径本身没变, 仍写在确认框 + README「卡 ⑦ 叠印」里。分级版那侧同步删了。
     var oExtra = "";
+    if (ovpXmpHint) oHtml += ovpXmpHint;   // v12.29: 简洁版零命中时的 XMP 冲突提示
 
     // ---------- v10.14: 分级版卡体(四分类 + 规则动作; zhiban v0.7.x 同款, 全角已转半角) ----------
     //   口径: 单黑(k100)/专色(spot)=正常; 纯白(white)/彩色(color)=需处理。
@@ -2019,7 +2077,7 @@
       // v10.36: 截断时两个计数都只是下限 ⇒ 各加 "+"(与简洁版同口径)
       tChip = "需处理 " + tNeedN + (ovpTrunc ? "+" : "") + " · 正常 " + tNormN + (ovpTrunc ? "+" : "");
       tHtml += '<div class="ovp-cls">' +
-        tClsRow(ovpK100, "单黑叠印", "C0 M0 Y0 K100: 压印后不再镂空，避免套印露白(正常)", "good") +
+        tClsRow(ovpK100, "单黑叠印", "C0 M0 Y0 K100: 压印后不再镂空，避免套印露白(正常)。全局印刷色按实际 CMYK 参与判定 —— 色板里勾了「全局色」的 black(K100) 也计入单黑", "good") +
         tClsRow(ovpSpot, "专色叠印", "专色、渐变、图案上的叠印(正常)", "good") +
         tClsRow(tNeedN, "需处理叠印",
           "近白/纯白叠印 " + ovpWCls + " 个(白色叠印后不再遮挡下层，印出来会花)；" +
@@ -2047,6 +2105,7 @@
     } else {
       tHtml = '无叠印。';
     }
+    if (ovpXmpHint) tHtml += ovpXmpHint;   // v12.29: 分级版同口径提示
     // v12.17(雪糕): 「待加单黑的账」与动作区统一放在 if/else 之外 ——
     //   只要有得做(该清的叠印 / 该加的单黑)就出按钮, 两样都清零后按钮自动消失。
     if (tHasAddK100) {
@@ -2063,7 +2122,7 @@
           ? '<label class="chk" title="清除需处理叠印(近白/纯白 + 彩色 CMYK/RGB)对象的填充与描边叠印"><input type="checkbox" id="tChkClearWhite"> 清除需处理叠印</label>'
           : "") +
         (tHasAddK100
-          ? '<label class="chk" title="为单黑(C0M0Y0K100)对象的填充与描边新增叠印"><input type="checkbox" id="tChkAddK100"> 单黑加叠印</label>'
+          ? '<label class="chk" title="为单黑(C0M0Y0K100)对象的填充与描边新增叠印；全局印刷色按实际 CMYK 参与判定"><input type="checkbox" id="tChkAddK100"> 单黑加叠印</label>'
           : "") +
         '<label class="chk" title="执行前先解锁全部图层、对象级锁定(Ctrl+2)与锁定组；隐藏对象一律不碰"><input type="checkbox" id="tChkOvpUnlock"> 解锁全部</label>' +
         '</div><button class="btn-action" id="tBtnOvpApply">执行勾选项</button></div>';
@@ -2829,8 +2888,10 @@
   function onLocate(n, sub) {
     if (!n || locateBusy) return;
     // v11.53: 卡⑥ 子类型(块内按钮) —— 白名单校验, 别的卡不传。
-    //   ⚠ 拼进 evalScript 的字符串必须只可能出现这四个值, 不做"透传"。
-    sub = (sub && /^(over|heavy|light|thin)$/.test(sub)) ? sub : "";
+    //   ⚠ 拼进 evalScript 的字符串必须只可能出现这几个值, 不做"透传"。
+    // v12.32(雪糕): 加 "ovs" —— 卡③「只看溢出的文本框」。故意不叫 over: 那个值已被
+    //   卡⑥ 的"油墨总量超标"占用, 同名不同义, 读代码时会混。
+    sub = (sub && /^(over|heavy|light|thin|ovs)$/.test(sub)) ? sub : "";
     locateBusy = true;
     // v11.42: 兜底释放 —— 原来 locateBusy 只有回调里那一句置回; 桥万一不回调
     //   (引擎忙 / 面板切后台被挂起), 它会永久为真 ⇒ 之后每次点定位都静默 return,

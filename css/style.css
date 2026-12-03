@@ -584,7 +584,12 @@ table.kv td:last-child { color: #eeeeee; }
 /* v12.19(雪糕): 删掉 .mono —— 卡① 画板尺寸改走正文字体(12px)。
    原来 Consolas 不含中文字形, 中英混排时中文走系统 fallback(常落到宋体),
    与"全站无衬线黑体"的口径不符; 数字列对齐已由 flex / 定宽负责。 */
-.dim { color: #b6b6b6; }
+/* v12.34: 灰字附注离上面清单 4px —— 原来 0(只隔 li 的 1px 下边距), 「另有 N 个…」
+   看着像清单里多出来的一行样本。4px 只做"同一块内的附注"这一档, 不再抬高块距。
+   ⚠ 首个元素仍被 .card-body > :first-child 归零。 */
+.dim { color: #b6b6b6; margin-top: 6px; }
+/* v12.34: 「另有 N 个…」「文本溢出未查全」这类补充句跟上一个清单之间留 6px
+   (0 会贴成清单的第三行, 跟块标题的 10px 又拉不开)。6px 同时落在 v11.28 的间距档内。 */
 /* v5.4: 正文达标/正常文案统一白色(原绿高亮);徽标/成功提示条仍保留绿色 */
 .good { color: #eeeeee; }
 /* v11.67(雪糕选 C): 删掉 .white —— 它与 .good 完全同值(#eeeeee / 无 font-weight),
@@ -599,7 +604,11 @@ table.kv td:last-child { color: #eeeeee; }
    一个「文件丢了」的告警分裂成「黄 ⚠ + 红字」反而像两个严重级。类名保留(改名要连 main.js 一起动)。 */
 .warn-tri { color: #f06a55; }
 
-ul.list { list-style: none; margin-top: 6px; }
+/* v12.34(雪糕): 清单离自己那块标题**更近** —— 6 -> 2px。
+   原来 6px + li 的上内距 2px, 让「清单」看起来跟「下一块的标题」一样远, 分组读不出来。
+   现在 标题→清单 2 / 清单→下一块标题 10, 明细一眼归到上面那块标题。
+   ⚠ 改这条会同时动卡②③④⑤⑥ 七处清单(共用), 别只为一张卡调。 */
+ul.list { list-style: none; margin-top: 2px; }
 /* 清单样本行: 无底色块, 文字 #b6b6b6(配色 A 的"次要"档), 左缩进 10px。
    ⚠ 灰度必须弱于 #d6d6d6(结构标签档): 明细不能盖过结构标签(v10.3 定的次序)。
    ⚠ ul.list 被 7 处共用(卡②隐藏/卡③字体与字号/卡④链接/卡⑤分辨率等) —— 改这条会影响所有清单。 */
@@ -645,8 +654,9 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    .warn-t/.bad-t 上黄/红,与全站"只给数字上色"的规则一致。
    ⚠ 不要给块标题内的 b 元素设 color: 其特异性 (0,1,1) 会盖掉 .warn-t/.bad-t (0,1,0),
    数字会被染回标题色 —— v6.3 加的那条继承规则已按此删除。 */
-/* v10.3: 块标题上边距 7 -> 8px, 卡内块间距并入 "0 / 4 / 8" 三档。 */
-.ink-block { margin-top: 8px; font-size: 12px; font-weight: 600; color: #eeeeee; display: flex; align-items: baseline; gap: 8px; }
+/* v10.3: 块标题上边距 —— v12.34 由 8 收到 10(块间档抬高, 与"标题→清单 4"拉开组距)。
+   卡内块间距仍是三档 0 / 4 / 10: 0(首块) / 4(标题→明细) / 10(块间)。 */
+.ink-block { margin-top: 10px; font-size: 12px; font-weight: 600; color: #eeeeee; display: flex; align-items: baseline; gap: 8px; }
 .ink-block:first-child { margin-top: 0; }
 /* 正常计数改灰——原白色(#e6e6e6)在深底上比红/黄更亮,视觉权重与严重度相反 */
 .ink-n { color: #b6b6b6; }
@@ -657,7 +667,12 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 
 /* v7.0: 样本截断提示与所在标题行同一行、右对齐(不带括号;总数已在标题里)。
    .row-head 用于普通标题行;.ink-block 自身也是 flex,故 .row-t/.row-h 不嵌套选择器。 */
-.row-head { display: flex; align-items: baseline; gap: 8px; }
+/* v12.32(雪糕: "溢出文本框 1 个 距离上面更近, 距下下面更远"): 补上边距。
+   原来 .row-head 一个 margin 都没有 —— 于是"块标题行"跟它上面的列表贴死(0px),
+   跟自己的样本却隔着 ul.list 的 6px, 看上去就是"离上面近、离下面远"。
+   v12.34: 块间 8 -> 10, 清单 6 -> 4 —— 组距重排成 4(标题→明细) / 10(块间)。
+   ⚠ 卡内第一个块不受影响 —— .card-body > :first-child 的 margin-top:0 特异性更高。 */
+.row-head { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; }
 .row-t { flex: 1 1 auto; min-width: 0; }
 .row-h { flex: 0 0 auto; margin-left: auto; color: #9c9c9c; font-size: 11px; font-weight: 400; white-space: nowrap; }
 /* v12.20(雪糕): 行内定位按钮(.ink-loc)那一行 —— 标题让出增长权, 按钮才能紧跟文字。
@@ -737,7 +752,11 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v11.77(雪糕改选 C): 箭头落在名单标题行最右侧, 与卡内定位三角错开, 零新增行高。
    ⚠ 无头截图实测: .ink-block .row-t 是 flex:0 1 auto, 不吃剩余宽度 ⇒ 只写 float:right 时
      flex 行里 float 被忽略(箭头紧跟定位三角), 普通 div 里 float 箭头还会掉出行盒看不见。 */
-.pf-exp-head { display: flex; align-items: baseline; gap: 8px; }
+/* v12.34(雪糕): 这块标题行补 margin —— 原来 .pf-exp-head 一个 margin 都没有,
+   于是「缺失字体 2 个」紧贴在上一块的字体列表下面(0px), 看着像列表多出来的一行。
+   现在与 .row-head / .ink-block 同档 10px, 全站块间一个节奏。
+   ⚠ 第一个块仍被 .card-body > :first-child 归零, 不会把卡头顶开。 */
+.pf-exp-head { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
 .pf-exp-arrow { display: inline-flex; align-items: center; justify-content: center;
   width: 12px; height: 12px; margin: 0; margin-left: auto; padding: 0; flex: 0 0 auto;
   align-self: center;
@@ -781,7 +800,8 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v11.24: 油墨卡样本表格（B2 方案）—— 填充=实心圆点，描边=圆头短线。
    ⚠ 圆形用 999px 而不是 50%：圆角只允许 6/10/15/999 四档（回归用例钉着）。
    ⚠ 间距用 8/6/2，不用 5/7（四档 2/6/8/10）。 */
-.ink-tbl { list-style: none; margin: 6px 0 0; padding: 0; }
+/* v12.34: 6 -> 2px, 与 ul.list 同一档(标题→明细), 见上条说明。 */
+.ink-tbl { list-style: none; margin: 2px 0 0; padding: 0; }
 /* v11.30(方案 B): 行距全站收到 22px —— 原先油墨/叠印表行盒 15px(行距 19)、
    清单行盒 19px(行距 24), 差 5px ⇒ 图里"紧一块松一块"。现在:
    .ink-tbl li 18 + 2×2 = 22 / ul.list li 17 + 2×2 + 1 = 22 / table.kv td 16 + 3×2 = 22。
