@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-12";
+  var JS_BUILD = "20261203-13";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.41";
+  var JSX_BUILD = "12.42";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -377,7 +377,7 @@
     //   「色版」是印前术语(分色后的 C/M/Y/K 四块版), 光看这两个字看不出"什么低于 5%"。
     //   补上「网点」—— 低于 5% 说的是这一色版的**网点面积率**, 也就是这个颜色几乎印不出来。
     { k: "light",   label: "色版网点", op: "<", unit: "%",   step: "1",    min: "0.1",
-      hint: "CMYK 里任何一个色版的网点低于这个值，这一色就基本印不出来（颜色会偏、渐变会断层）—— 卡⑥ 的「色版<5%」块就是它。5% 是印厂常见的「最浅还能稳定印出来」的下限。" },
+      hint: "CMYK 里任何一个色版的网点低于这个值，这一色就基本印不出来（颜色会偏、渐变会断层）—— 卡⑥ 的「色版网点<5%」块就是它。5% 是印厂常见的「最浅还能稳定印出来」的下限。" },
     { k: "thin",    label: "描边",     op: "<", unit: "mm",  step: "0.05", min: "0.01" }
   ];
 
@@ -1970,7 +1970,7 @@
         return { l: s.src === "text" ? "文字" : "图形", s: s, markLight: true };  // v7.6: 过浅分量标白
       });
       var lightOut = inkRows(lightRows, thv("cap"), 1);   // v7.7/v10.1: 相同色值合并为 " ×n"
-      blocks += inkBlock("色版<" + thv("light") + "%", lightN, "warn", lightN > lightOut.shown ? capHint("个") : "", "light");
+      blocks += inkBlock("色版网点<" + thv("light") + "%", lightN, "warn", lightN > lightOut.shown ? capHint("个") : "", "light");
       blocks += lightOut.html;
     }
     // v9.4: 原"块 4 叠印"已拆成独立卡片(见下方"7. 叠印"), 卡片顺序保持"油墨 -> 叠印"。
@@ -2055,7 +2055,7 @@
     if (rbN > 0) bCand.push(["bad", "四色黑 " + rbN + " 处"]);
     if (totalWarn > 0) bCand.push(["warn", "偏重 " + totalWarn + " 处"]);
     if (thinN > 0) bCand.push(["warn", "描边细 " + thinN + " 处"]);
-    if (lightN > 0) bCand.push(["warn", "色版浅 " + lightN + " 处"]);
+    if (lightN > 0) bCand.push(["warn", "色版网点浅 " + lightN + " 处"]);
     if (bCand.length === 0) {
       // v11.66(P2): "通过" 太笼统, 与「无叠印 / 无未使用」这一族不搭 ⇒ 改「无异常」
       bChip = "无异常";
