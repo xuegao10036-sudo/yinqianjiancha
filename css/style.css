@@ -273,6 +273,10 @@ label.chk input[type="checkbox"] {
   white-space: pre-line;
   word-break: break-all;
 }
+/* v12.45(雪糕): 确认框正文的关键信息标黄(数量/快捷键/会改文档 = 琥珀; 不可撤销 = 红)。
+   颜色沿用卡⑥ 的语义色, 不与卡面另开一套。⚠ 只作用于 .modal-msg 内的 span, 不动正文色。 */
+.modal-msg .hl { color: #e8b93e; }
+.modal-msg .hl-bad { color: #f06a55; }
 .modal-btns {
   display: flex;
   justify-content: flex-end;

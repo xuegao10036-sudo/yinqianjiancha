@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-15";
+  var JS_BUILD = "20261203-16";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.44";
+  var JSX_BUILD = "12.45";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -2728,6 +2728,19 @@
   // 自定义确认框(替代原生 confirm: 原生无法改配色/按钮文字/字号)
   // 黑色主题 + 中文大按钮; 回车=确定, Esc=取消
   // v9.9: 第三参 title —— 标题按场景给(确认转曲 / 确认嵌入 / 确认清除叠印), 缺省仍为"提示"
+  // v12.45(雪糕): 确认框正文里的关键信息标黄 —— 数量(带单位)、快捷键、"会直接修改文档" 走琥珀,
+  //   "不可撤销 / 无法恢复" 走红。规则驱动而不是逐句加标记: 文案改了照样生效。
+  //   ⚠ 必须先转义再包 span(文案里有 % 与 >= 这类字符), 否则会被当成标签解析。
+  function dlgMark(msg) {
+    var s = String(msg == null ? "" : msg)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    s = s.replace(/(\d+(?:\.\d+)?(?:\s*[~-]\s*\d+(?:\.\d+)?)?)(\s*)(个|处|张|项|%|mm|pt|ppi)/g,
+                  '<span class="hl">$1$2$3</span>');
+    s = s.replace(/Ctrl\+\d(?:\/锁定组)?/g, '<span class="hl">$&</span>');
+    s = s.replace(/会直接修改文档/g, '<span class="hl">$&</span>');
+    s = s.replace(/不可撤销|无法恢复|无法撤销|会被删掉/g, '<span class="hl-bad">$&</span>');
+    return s;
+  }
   function customConfirm(msg, onOk, title) {
     var mask = $("modalMask"), msgEl = $("modalMsg");
     var titleEl = $("modalTitle");
@@ -2736,7 +2749,7 @@
     //   确认框的意义就是"问一句", 问不了时必须**取消**并如实报错, 而不是替用户点确定。
     if (!mask || !msgEl || !okBtn || !cancelBtn) { showError("确认框初始化失败，操作已取消。"); return; }
     if (titleEl) titleEl.textContent = title || "提示";
-    msgEl.textContent = msg;
+    msgEl.innerHTML = dlgMark(msg);
     mask.classList.remove("hidden");
     function done(ok) {
       mask.classList.add("hidden");
