@@ -52,7 +52,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.34";
+var PF_BUILD = "12.37";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -4924,6 +4924,35 @@ function pfLocCollect(doc, n, out, sub) {
       });
       return;
     }
+    // v12.37(雪糕): 「小于 N pt 的文本」行尾那颗按钮 —— 只选小字号文本框。
+    //   ⚠ 判据必须与检查端 tiny 段同源: 取 textRange.characterAttributes.size(<TINY_PT)。
+    //     混合字号帧读 size 会抛异常 ⇒ 与检查端一样"跳过不误报", 不把整帧当小字号。
+    //   ⚠ 与 ovs 同理实扫(百帧量级, 只读一个属性), 不进扫描缓存 —— 缓存是检查轮快照,
+    //     用户改完字号再点会选到过期结果。
+    if (sub === "tiny") {
+      pfLocTake(doc, "textFrames", out, function (it) {
+        var sz = -1;
+        try { sz = it.textRange.characterAttributes.size; } catch (eSzL) { return false; }
+        return (typeof sz === "number" && isFinite(sz) && sz > 0 && sz < TINY_PT);
+      });
+      return;
+    }
+    // v12.37: 「缺失字体 N 个」行尾那颗按钮 —— 只选用了缺失字体的文本框。
+    //   ⚠ 判据 = pfIsFontMissing(与缺失检测同一个出口, 含"占位条目/切分痕迹"两条判据),
+    //     所以不会出现"卡上 2 个、按钮选 40 个"。
+    //   ⚠ 字体表先 ensure 一次: 面板上还能看到这一行, 说明检查轮门控(__pfProbeOn /
+    //     __pfSysFontsReady)是通的、表已建; ensure 只在 app.textFonts.length 变了才重建。
+    //     表若真读不到, pfIsFontMissing 会对任何名字都返回 true ⇒ 这里再兜一道门控。
+    if (sub === "miss") {
+      try { pfEnsureFonts(); } catch (eMiss0) {}
+      if (!__pfProbeOn && !__pfSysFontsReady) return;
+      pfLocTake(doc, "textFrames", out, function (it) {
+        var fnM = "";
+        try { fnM = it.textRange.characterAttributes.textFont.name; } catch (eFnM) { return false; }
+        return pfIsFontMissing(fnM);
+      });
+      return;
+    }
     pfLocTake(doc, "textFrames", out, null);
     return;
   }
@@ -4970,7 +4999,9 @@ var PF_LOC_LAYER_CAP = 5;
 //   参数只可能落在这四个值或空串上。
 function pfLocSubOk(sub) {
   // v12.32: 加 "ovs" = 卡③「只看溢出的文本框」(与卡⑥ 的 over 区分开)
-  return (sub === "over" || sub === "heavy" || sub === "light" || sub === "thin" || sub === "ovs") ? sub : "";
+  // v12.37: 加 "tiny" = 卡③ 小字号那批 / "miss" = 卡③ 用了缺失字体那批
+  return (sub === "over" || sub === "heavy" || sub === "light" || sub === "thin" ||
+          sub === "ovs" || sub === "tiny" || sub === "miss") ? sub : "";
 }
 function pfLocate(n, sub) {
   var res = { ok: false };

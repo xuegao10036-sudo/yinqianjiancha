@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-05";
+  var JS_BUILD = "20261203-08";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.34";
+  var JSX_BUILD = "12.37";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1266,7 +1266,6 @@
       //   getAttribute/setAttribute; 用最近兄弟 + 属性判状态即可。
       ftrMain = '<span class="fbuild foot-ms" data-pf-ms="1" tabindex="0" role="button" ' +
         'data-pf-open="0" title="点击展开路径与各段耗时">' +
-        '<span class="fms-t">耗时 ' + (total / 1000).toFixed(1) + "s ·</span>" +
         '<span class="fname">' + esc(d.docName) + "</span>" +
         // v12.23(雪糕: "这个箭头方向不对, 默认和展开都不对"): 图标换成与卡内展开箭头
         //   **完全同一枚**(viewBox 0 0 10 10 + 右折线 3,1 7,5 3,9): 收起朝右 ▸、展开转 90°
@@ -1277,8 +1276,12 @@
         '<polyline points="3,1 7,5 3,9"/></svg>' +
         "</span>" +
         // ⚠ 明细必须是外层 span 的**下一个兄弟** —— toggleMsDetail 用 nextElementSibling 取。
+        // v12.35(雪糕: "最下面这块的耗时放到文件路径下面"): 总耗时从文件名那行挪进展开区,
+        //   顺序 = 完整路径 → 总耗时 → 各段。收起态只剩文件名, 一眼干净; 要看数就点开。
+        //   ⚠ 总耗时必须自己占一行(block) —— 跟各段同流会读成"又一个段", 它是前面那些段的和。
         '<span class="fms-detail" hidden>' +
         (d.docPath ? '<span class="fms-path">' + esc(d.docPath) + "</span>" : "") +
+        '<span class="fms-total">耗时 ' + (total / 1000).toFixed(1) + "s</span>" +
         parts.join("") + "</span>";
     }
     foot.innerHTML = ftrMain + ftrSym;
@@ -1541,6 +1544,11 @@
     //   ⚠ 图标用 .ink-loc(16px 盒 / 12px 图标), 与卡⑥ 块内那颗完全同款。
     var fLocBtn = (d.fonts.totalText > 0 || htx || hasMissing)
       ? locBtnAt(3, "", "选中全部文本框 (锁定/隐藏的只提示位置，不改状态)") : "";
+    // v12.37(雪糕): 「缺失字体」块单独一颗 —— 只选**用了缺失字体**的文本框(jsx n=3/sub=miss)。
+    //   旧口径是这块复用 fLocBtn(选全部文本框), 未转曲态干脆不给按钮 ⇒ 卡上写着「缺失字体 2 个」
+    //   却没法只把这 2 个挑出来。判据与缺失检测同源(pfIsFontMissing), 不会"卡上 2 个、按钮选 40 个"。
+    var fMissBtn = hasMissing
+      ? locBtnAt(3, "miss", "选中使用了缺失字体的文本框 (锁定/隐藏的只提示位置，不改状态)") : "";
     if (d.fonts.outlined) {
       fLevel = hasMissing ? "bad" : "ok";
       fChip = "已转曲";
@@ -1552,7 +1560,7 @@
         ? '无可见未转曲文字，另有 <b class="warn-t">' + htx.count + '</b> 个隐藏文字未转曲。'
       : '无未转曲文字。';
       // v5.18: "隐藏图层/对象中的文字未计入…"提示灰字按用户要求移除
-      if (hasMissing) fHtml += renderMissingFonts(missingFonts, fLocBtn);
+      if (hasMissing) fHtml += renderMissingFonts(missingFonts, fMissBtn);
     } else {
       fLevel = "bad";
       fChip = "未转曲 " + d.fonts.totalText + " 个";
@@ -1570,7 +1578,7 @@
           return '<li class="trunc" title="' + esc(full) + '">' + esc(full) + "</li>";
         }).join("") + "</ul>";
       }
-      if (hasMissing) parts += renderMissingFonts(missingFonts, "");
+      if (hasMissing) parts += renderMissingFonts(missingFonts, fMissBtn);
       fHtml = parts;
       if (d.fonts.truncated) fHtml += '<div class="dim">(仅列出前 ' + thv("scan") + ' 个)</div>';
     }
@@ -1649,7 +1657,12 @@
       //   ⚠ 长度是实测定过的: 260px 面板下这一行的 .row-t 预算只有 124px(右侧还挂着
       //     截断提示)。"字号小于 6pt 的文本 3 处:" 实测 140px ⇒ 折成两行(40px 高);
       //     "小于 6pt 的文本 3 处:" 116px ⇒ 单行。别再往前加"字号"二字。
-      fHtml += rowHead('小于 ' + thv("tiny") + 'pt 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint) +
+      // v12.37(雪糕): 行尾补定位按钮 —— 只选这批小字号文本框(jsx n=3/sub=tiny),
+      //   判据与检查端同一处(characterAttributes.size < 阈值), 不会把整篇文本框都选上。
+      //   ⚠ 260px 面板下这一行右侧原来挂的是截断提示(capHint), 现在"文字 + 按钮 + 提示"共处一行:
+      //     按钮带 margin-left:auto, 提示仍贴右, 与卡⑥ 的 .ink-block 同款, 不需要额外收文案。
+      fHtml += rowHead('小于 ' + thv("tiny") + 'pt 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
+        locBtnAt(3, "tiny", "选中小于 " + thv("tiny") + "pt 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
         '<ul class="list">' + tiny.samples.map(function (s) {
           return '<li class="kv2" title="' + esc(s.t) + "  " + s.pt + ' pt">' +
             '<span class="nm">' + esc(s.t) + '</span>' +
@@ -1665,6 +1678,10 @@
     if (htx && !d.fonts.outlined) {
       // v12.32(雪糕): 包进 rowHead —— 这是一整块"隐藏文字"的结论, 不是上一条样本的附注;
       //   裸文本没有上边距, 会紧贴上面「小于 N pt 的文本」的样本列表(雪糕圈的正是这类)。
+      // v12.37(雪糕问"这块要不要也加选择按钮"): **故意不给**。定位只选可见对象
+      //   (pfLocOk 排除 hidden/锁定整条父链), 隐藏帧本就选不上, 点了只会回"全部 N 个隐藏未选"
+      //   —— 而 v11.47 试过把隐藏文本帧直接塞进 selection, 真机 AI 当场崩(原生层, 接不住)。
+      //   这一批的入口是同一张卡下面的「一键转曲」+ 勾「显示全部」, 不给按钮是刻意的。
       fHtml += rowHead('另有 <b class="warn-t">' + htx.count + "</b> 个隐藏文字未转曲" +
         (htx.missingCount > 0 ? "(缺字体 <b class='bad-t'>" + htx.missingCount + "</b> 个)" : "") +
         "，勾选「显示全部」可一并转曲。", "");
@@ -2891,7 +2908,8 @@
     //   ⚠ 拼进 evalScript 的字符串必须只可能出现这几个值, 不做"透传"。
     // v12.32(雪糕): 加 "ovs" —— 卡③「只看溢出的文本框」。故意不叫 over: 那个值已被
     //   卡⑥ 的"油墨总量超标"占用, 同名不同义, 读代码时会混。
-    sub = (sub && /^(over|heavy|light|thin|ovs)$/.test(sub)) ? sub : "";
+    // v12.37(雪糕): 再加 "tiny"(卡③ 小字号那批) 与 "miss"(用了缺失字体那批)。
+    sub = (sub && /^(over|heavy|light|thin|ovs|tiny|miss)$/.test(sub)) ? sub : "";
     locateBusy = true;
     // v11.42: 兜底释放 —— 原来 locateBusy 只有回调里那一句置回; 桥万一不回调
     //   (引擎忙 / 面板切后台被挂起), 它会永久为真 ⇒ 之后每次点定位都静默 return,

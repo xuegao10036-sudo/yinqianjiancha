@@ -670,7 +670,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v12.32(雪糕: "溢出文本框 1 个 距离上面更近, 距下下面更远"): 补上边距。
    原来 .row-head 一个 margin 都没有 —— 于是"块标题行"跟它上面的列表贴死(0px),
    跟自己的样本却隔着 ul.list 的 6px, 看上去就是"离上面近、离下面远"。
-   v12.34: 块间 8 -> 10, 清单 6 -> 4 —— 组距重排成 4(标题→明细) / 10(块间)。
+   v12.34: 块间 8 -> 10, 清单 6 -> 2 —— 组距重排成 2(标题→明细) / 10(块间)。
    ⚠ 卡内第一个块不受影响 —— .card-body > :first-child 的 margin-top:0 特异性更高。 */
 .row-head { margin-top: 10px; display: flex; align-items: baseline; gap: 8px; }
 .row-t { flex: 1 1 auto; min-width: 0; }
@@ -706,15 +706,18 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    ③ .fname 在页脚别处仍是 block(无耗时数据的回落态), 所以只针对 .foot-ms 内部放开。
    ⚠ 间距只用 6/2 两档(白名单 2/6/8/10/15/20), 不要引入 4/7。 */
 .foot .fbuild.foot-ms { display: flex; align-items: center; column-gap: 6px; overflow: hidden; }
-/* 左边「耗时 1.2s ·」**不许缩、不许折行** —— 它是测量出来的: 不写这条时, flex 会把
-   匿名文本项压到 min-content, 变成「耗时 1 / 2.4s ·」两行; 要压缩的只能是文件名。 */
-.foot .foot-ms .fms-t { flex: none; white-space: nowrap; }
+/* 收起态只剩文件名: 左边不再有「耗时 X s ·」 ⇒ 这里只留文件名自身的省略号规则。
+   总耗时搬进展开区(见下方 .fms-total), 与路径、各段并排时它是**独占一行**的那条。 */
 .foot .foot-ms .fname {
   display: block; flex: 0 1 auto; min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 /* 展开区第一行 = 完整路径(可能很长 ⇒ 用父级已有的 word-break: break-all 折行) */
 .foot .fms-path { display: block; color: #9c9c9c; margin-bottom: 2px; }
+/* v12.36(雪糕: "耗时的字体颜色和其他的不一样"): 颜色收回与路径/各段同一档 #9c9c9c ——
+   之前为了"数值更实"单独给了一档 #d6d6d6, 结果明细里就它一个亮, 看着像另一类信息。
+   ⚠ 仍要 display:block 独占一行(与各段同流会被读成"又一个段")。 */
+.foot .fms-total { display: block; color: #9c9c9c; margin-bottom: 2px; }
 
 /* v12.4(雪糕): 页脚「耗时」改成**点击展开**的常驻行, 明细不再挂原生 title。
    起因: 截图发人时一按 Alt tooltip 就消失, 且原生 tooltip 由系统绘制、多数截图工具抓不到。
