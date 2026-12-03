@@ -359,10 +359,10 @@ label.chk input[type="checkbox"] {
      "重置默认"四字 60 + 内距 6×2 = 72 < 89 —— 余量比 300 时的 7px 涨到 17px。
    ⚠ 保留 max-width:86% 兜底: 面板窄于 384 时 86% 不足 330, 此时按 86% 走(不硬顶出界)。 */
 .set-modal { width: 330px; max-width: 86%; max-height: 78vh; overflow-y: auto; }
-/* v11.1: 补左右 10px 内边距 —— 下面 .set-row / .th-row 都是 padding:…10px,
-   而本行与 .set-hint 原来是 0, 实测文字墨迹比复选框左沿偏左 10px, 设置弹层里看着"错位"。
-   只加横向, 竖向维持 0, 所以行高与各段间距都不变。 */
-.set-sub { color: #9c9c9c; font-size: 12px; line-height: 1.6; margin-bottom: 10px; padding: 0 10px; }
+/* v11.1: 补左右 10px 内边距 —— 下面 .set-row / .th-row 都是 padding:…10px。
+   v12.46(雪糕: "CSS 死类清理"): .set-sub 这条规则已删 —— v12.41 那句"卡片开关…关掉的卡本轮不检查"
+   删掉之后它就再没有使用者。弹层内文字左沿的对齐基准改由 .set-row / .th-row 的 10px 承担
+   (bt62 / bt98 的锚点同步改到这两条, 不再挂在死类上)。 */
 .set-list { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
 /* v10.1: 行内左=勾选+名称, 右=拖动抓手(序号 ①②③ 已按雪糕要求去掉) */
 .set-row {
@@ -459,10 +459,9 @@ label.chk input[type="checkbox"] {
 .trap-in { width: 56px; flex: none; text-align: left; }
 .trap-eq { color: #9c9c9c; font-size: 12px; }
 /* v11.1: 同 .set-sub, 补左右 10px —— 与 .th-row / .set-row 的左右内边距对齐 */
-/* v12.15: ⚠ 设置弹层里那句「改动后点「确认」保存，点「关闭」放弃」已按雪糕要求删掉，
-   本类目前**没有使用者**。规则仍然留着 —— 它是「弹层内文字左沿要对齐复选框」这条基准的
-   落地（bt62 / bt98 都把这里的 padding: 0 10px 当基准断言），删了会让那两条失去锚点。 */
-.set-hint { color: #9c9c9c; font-size: 12px; margin-bottom: 15px; padding: 0 10px; }
+/* v12.15: 设置弹层里那句「改动后点「确认」保存，点「关闭」放弃」已删, 本类当时已无使用者。
+   v12.46(雪糕: "CSS 死类清理"): 规则整条删除 —— 对齐基准改由 .set-row / .th-row 的
+   padding: 6px 10px 承担(bt62 / bt98 的断言已同步改到这两条)。 */
 
 /* v10.0: 已关闭的占位卡 —— 整卡降透明度、标题转灰、徽标用中性灰 */
 .card.card-off { opacity: 0.55; }
