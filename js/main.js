@@ -2,17 +2,31 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261203-17";
+  var JS_BUILD = "20261203-18";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.46";
+  var JSX_BUILD = "12.47";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
   // v11.75(雪糕选 A): 卡片展开态存档键。按卡名记(不用序号) —— 卡片顺序可拖动排序,
   //   序号会漂; 卡名在八卡里唯一且不受排序影响。
-  var PF_EXPAND_KEY = "pf_expandCards";
+  // v12.47(雪糕): localStorage 键集中化 —— 全文件只有这张表出现键名字面量, 别处一律 PF_KEYS.x。
+  //   ⚠ 值必须与历史键名逐字一致: 老用户存档全靠它, 改值等于丢存档。
+  //   ⚠ 旧键(pf_cards / pf_order)只读不写, 是 v11.63 迁移用的兼容口, 别顺手删。
+  var PF_KEYS = {
+    clean: "pf_clean",
+    cards2: "pf_cards2", cards0: "pf_cards",       // cards0 只读(迁移兼容)
+    order2: "pf_order2", order0: "pf_order",       // order0 只读(迁移兼容)
+    th: "pf_th", thu: "pf_thu",
+    trapW: "pf_trapW", snapOp: "pf_snapOp",
+    chkShow: "pf_chkShow", chkUnlock: "pf_chkUnlock", chkOvpUnlock: "pf_chkOvpUnlock",
+    chkRbUnlock: "pf_chkRbUnlock", chkClearWhite: "pf_chkClearWhite", chkAddK100: "pf_chkAddK100",
+    diffEdge: "pf_diffEdge", diffSen: "pf_diffSen",
+    expand: "pf_expandCards", ovpMode: "pf_ovpMode"
+  };
+  var PF_EXPAND_KEY = PF_KEYS.expand;
 
   // 全局错误捕获: 把任何未捕获异常显示到面板,便于定位"空白"问题
   window.onerror = function (msg, url, line, col) {
@@ -251,7 +265,7 @@
   //     就有调用方读它 —— 那时读到的是 undefined。
   var CLEAN_CK = { stray: true, unpainted: true, text: true };
   try {
-    var ckClean = localStorage.getItem("pf_clean");
+    var ckClean = localStorage.getItem(PF_KEYS.clean);
     if (ckClean !== null && /^[01]{3}$/.test(ckClean)) {
       CLEAN_CK.stray = ckClean.charAt(0) === "1";
       CLEAN_CK.unpainted = ckClean.charAt(1) === "1";
@@ -260,14 +274,14 @@
   } catch (eCL) {}
   function cleanSave() {
     try {
-      localStorage.setItem("pf_clean",
+      localStorage.setItem(PF_KEYS.clean,
         (CLEAN_CK.stray ? "1" : "0") + (CLEAN_CK.unpainted ? "1" : "0") + (CLEAN_CK.text ? "1" : "0"));
     } catch (eCS) {}
   }
   // v10.33: 叠印版本存档键名上提到常量区 —— 原先声明在 readOvpMode 上方
   //   (IIFE 中部), 赋值在**执行到那一行时**才完成; 若将来有人在 IIFE 早期(赋值前)调
   //   readOvpMode(), 会读到 undefined。函数声明虽被 hoisting, 但常量不会 —— 挪到这里与 CARD_N 并列。
-  var PF_OVP_MODE_KEY = "pf_ovpMode";
+  var PF_OVP_MODE_KEY = PF_KEYS.ovpMode;   // v12.47: 键名收进 PF_KEYS
   // SCAN_CK = 本轮扫描实际用的开关快照 —— 渲染占位卡按它判,
   //   避免"扫描后又改勾选"拿旧数据/空数据当新结果显示。
   var SCAN_CK = null;
@@ -275,9 +289,9 @@
     // v11.63: 键名换成 pf_cards2 —— 卡片从 9 张合并成 8 张, 新旧存档**都是 8 位**,
     //   同一个键无法区分"合并后的 8 位"和"v10.13 时代的 8 位", 直接读会把位置错开。
     //   现在是: 先读新键; 读不到再把旧键按位次迁移一次(并写回新键), 之后再也不碰旧键。
-    var ckSaved = localStorage.getItem("pf_cards2");
+    var ckSaved = localStorage.getItem(PF_KEYS.cards2);
     if (ckSaved === null) {
-      var ckOld = localStorage.getItem("pf_cards");
+      var ckOld = localStorage.getItem(PF_KEYS.cards0);
       if (ckOld !== null && /^[01]{9}$/.test(ckOld)) {
         // v11.15~v11.62: [画板 隐藏 字体 嵌入 分辨率 油墨 叠印 色板 清理]
         //   ⇒ 嵌入与分辨率**任一开着**合并卡就开着(关掉一张不等于两张都不想看)
@@ -295,7 +309,7 @@
           ((ckOld.charAt(3) === "1" || ckOld.charAt(4) === "1") ? "1" : "0") +
           ckOld.charAt(5) + ckOld.charAt(6) + "0" + "1";
       }
-      if (ckSaved !== null) { try { localStorage.setItem("pf_cards2", ckSaved); } catch (eCKw) {} }
+      if (ckSaved !== null) { try { localStorage.setItem(PF_KEYS.cards2, ckSaved); } catch (eCKw) {} }
     }
     if (ckSaved !== null && /^[01]*$/.test(ckSaved) && ckSaved.length > 0 && ckSaved.length < CARD_N) {
       // v11.87: 八卡时代的存档(8 位) → 九卡。新卡「专色描边」按**出厂默认(开)**补位,
@@ -304,7 +318,7 @@
       while (ckSaved.length < CARD_N) {
         ckSaved += (CARD_CK[ckSaved.length] ? "1" : "0");
       }
-      try { localStorage.setItem("pf_cards2", ckSaved); } catch (eCKu) {}
+      try { localStorage.setItem(PF_KEYS.cards2, ckSaved); } catch (eCKu) {}
     }
     if (ckSaved !== null && ckSaved.length === CARD_N && /^[01]*$/.test(ckSaved)) {
       for (var ckI = 0; ckI < CARD_N; ckI++) CARD_CK[ckI] = ckSaved.charAt(ckI) === "1";
@@ -313,7 +327,7 @@
 
   // ---------- v10.1: 阈值(唯一真源在 jsx 的 PF_TH_DEF) ----------
   //   前端**不保存任何阈值默认值**: 默认由 jsx 的 pfThDefaults() 下发;
-  //   用户改动只存"改动项"于 localStorage["pf_th"](竖线分隔, 与 jsx pfThApply 的 keys 同序),
+  //   用户改动只存"改动项"于 localStorage[PF_KEYS.th](竖线分隔, 与 jsx pfThApply 的 keys 同序),
   //   扫描时作为 runPreflight 的第 8 参传回 jsx; 生效值再由 res.th 回传供渲染显示。
   var TH_KEYS = ["bleed", "reso", "thin", "tiny", "inkOk", "inkWarn", "light", "rbSum"];
   var TH_KEYS_V2 = ["bleed", "reso", "thin", "tiny", "inkOk", "inkWarn", "light"];
@@ -333,10 +347,10 @@
   var PT2MM_U = 25.4 / 72;   // 1pt = 0.35278mm
   var TINY_UNIT = "pt";
   try {
-    var tuSaved = localStorage.getItem("pf_thu");
+    var tuSaved = localStorage.getItem(PF_KEYS.thu);
     if (tuSaved === "mm" || tuSaved === "pt") TINY_UNIT = tuSaved;
   } catch (eTU) {}
-  function tinyUnitSave() { try { localStorage.setItem("pf_thu", TINY_UNIT); } catch (eTUS) {} }
+  function tinyUnitSave() { try { localStorage.setItem(PF_KEYS.thu, TINY_UNIT); } catch (eTUS) {} }
   function tinyDisp(ptV) {   // pt -> 当前单位的数值
     var v = (TINY_UNIT === "mm") ? ptV * PT2MM_U : ptV;
     var p = (TINY_UNIT === "mm") ? 100 : 10;   // mm 留 2 位(4.2pt = 1.48mm), pt 留 1 位
@@ -422,7 +436,7 @@
   //   ⚠ 上限 10mm 与 jsx 的 pfSpotTrap 内部钳位一致, 两处都是保护, 不互相依赖。
   var TRAP_W = 0.2;
   try {
-    var twSaved = parseFloat(localStorage.getItem("pf_trapW"));
+    var twSaved = parseFloat(localStorage.getItem(PF_KEYS.trapW));
     if (!isNaN(twSaved) && twSaved > 0 && twSaved <= 10) TRAP_W = twSaved;
   } catch (eTW) {}
 
@@ -431,7 +445,7 @@
   //   范围 5~95 与 jsx 的 PF_SNAP_OP_MIN/MAX 一致 —— 0 等于隐形但仍在文档里, 100 会把稿子盖死。
   var SNAP_OP = 50;
   try {
-    var soSaved = parseInt(localStorage.getItem("pf_snapOp"), 10);
+    var soSaved = parseInt(localStorage.getItem(PF_KEYS.snapOp), 10);
     if (!isNaN(soSaved) && soSaved >= 5 && soSaved <= 95) SNAP_OP = soSaved;
   } catch (eSO) {}
   function snapOp() { return SNAP_OP; }
@@ -439,10 +453,10 @@
   function thSave() {
     try {
       var w = thWire(TH_PREF);
-      if (w) localStorage.setItem("pf_th", w); else localStorage.removeItem("pf_th");
+      if (w) localStorage.setItem(PF_KEYS.th, w); else localStorage.removeItem(PF_KEYS.th);
     } catch (eT) {}
   }
-  try { TH_PREF = thParse(localStorage.getItem("pf_th")); } catch (eT0) {}
+  try { TH_PREF = thParse(localStorage.getItem(PF_KEYS.th)); } catch (eT0) {}
 
   function thEffV(k) {   // 某项的当前打算值(改动优先, 否则默认)
     if (TH_PREF && TH_PREF[k] !== undefined) return TH_PREF[k];
@@ -546,7 +560,7 @@
       if (TH_DEF && TH_DEF[k] !== undefined) TH_DRAFT[k] = TH_DEF[k];
     }
   }
-  function thDraftCommit() {   // 「确认」: 草稿 -> TH_PREF -> localStorage["pf_th"]
+  function thDraftCommit() {   // 「确认」: 草稿 -> TH_PREF -> localStorage[PF_KEYS.th]
     var i, k, v, o = null;
     for (i = 0; i < TH_KEYS.length; i++) {
       k = TH_KEYS[i];
@@ -621,7 +635,7 @@
   // ---------- v10.1: 卡片显示顺序(pf_order, 8 位数字 = 位置 -> 卡号; v10.19 起含色板) ----------
   function orderSave() {
     // v11.63: 写新键(见下方迁移说明); 旧键 pf_order 从此只读不写。
-    try { localStorage.setItem("pf_order2", CARD_ORDER.join("")); } catch (eO) {}
+    try { localStorage.setItem(PF_KEYS.order2, CARD_ORDER.join("")); } catch (eO) {}
   }
   // 拖动排序用到的两个纯逻辑 + 两个拖拽期变量
   function orderMove(o, from, to) {   // 把 from 位置那张卡挪到 to 位置; 越界/原地返回副本
@@ -646,9 +660,9 @@
   //   `pos !== dragPos` 恒为 false, 指示线永不显示(外部审查 v10.32 第 1 条实锤)。
   try {
     // v11.63: 键名换 pf_order2(理由同 pf_cards2 —— 新旧都是 8 位, 同键无法区分)。
-    var oSaved = localStorage.getItem("pf_order2");
+    var oSaved = localStorage.getItem(PF_KEYS.order2);
     if (oSaved === null) {
-      var oOld = localStorage.getItem("pf_order"), oLen = 0, oArr0 = [], oI0, oV0, oMap0 = [];
+      var oOld = localStorage.getItem(PF_KEYS.order0), oLen = 0, oArr0 = [], oI0, oV0, oMap0 = [];
       if (oOld && /^[0-8]{9}$/.test(oOld)) oLen = 9;
       else if (oOld && /^[0-7]{8}$/.test(oOld)) oLen = 8;
       else if (oOld && /^[0-6]{7}$/.test(oOld)) oLen = 7;
@@ -665,7 +679,7 @@
         }
         if (oMap0.length === CARD_N) {
           oSaved = oMap0.join("");
-          try { localStorage.setItem("pf_order2", oSaved); } catch (eOw) {}
+          try { localStorage.setItem(PF_KEYS.order2, oSaved); } catch (eOw) {}
         }
       }
     }
@@ -674,7 +688,7 @@
       //   —— 不插到中间: 老用户排好的顺序一位不动, 新卡出现在最下面最不突兀
       //   (想挪位置就去设置里拖)。
       while (oSaved.length < CARD_N) oSaved += String(oSaved.length);
-      try { localStorage.setItem("pf_order2", oSaved); } catch (eOwu) {}
+      try { localStorage.setItem(PF_KEYS.order2, oSaved); } catch (eOwu) {}
     }
     if (oSaved && oSaved.length === CARD_N && /^[0-9]+$/.test(oSaved)) {
       var oArr = [], oOk = true, oK, oV;
@@ -700,7 +714,7 @@
     try {
       var t = "", i;
       for (i = 0; i < CARD_N; i++) t += CARD_CK[i] ? "1" : "0";
-      localStorage.setItem("pf_cards2", t);   // v11.63: 新键, 旧 pf_cards 只读不写
+      localStorage.setItem(PF_KEYS.cards2, t);   // v11.63: 新键, 旧 pf_cards 只读不写
     } catch (eP) {}
   }
   // 已关闭的卡: 不再渲染(v10.51 雪糕定)。
@@ -1402,14 +1416,14 @@
       cs.checked = CHK_SHOW;
       cs.onchange = function () {
         CHK_SHOW = cs.checked;
-        try { localStorage.setItem("pf_chkShow", cs.checked ? "1" : "0"); } catch (e) {}
+        try { localStorage.setItem(PF_KEYS.chkShow, cs.checked ? "1" : "0"); } catch (e) {}
       };
     }
     if (cu) {
       cu.checked = CHK_UNLOCK;
       cu.onchange = function () {
         CHK_UNLOCK = cu.checked;
-        try { localStorage.setItem("pf_chkUnlock", cu.checked ? "1" : "0"); } catch (e) {}
+        try { localStorage.setItem(PF_KEYS.chkUnlock, cu.checked ? "1" : "0"); } catch (e) {}
       };
     }
     // v11.16: 卡⑨「清理」三个勾选项回填 + 持久化(与上面几个复选框同一套写法)
@@ -1440,7 +1454,7 @@
       rbU.checked = CHK_RB_UNLOCK;
       rbU.onchange = function () {
         CHK_RB_UNLOCK = rbU.checked;
-        try { localStorage.setItem("pf_chkRbUnlock", rbU.checked ? "1" : "0"); } catch (e) {}
+        try { localStorage.setItem(PF_KEYS.chkRbUnlock, rbU.checked ? "1" : "0"); } catch (e) {}
       };
     }
     // v10.14: 分级版规则勾选回填 + 持久化(与 chkOvpUnlock 同一套写法; id 加 t 前缀防两版冲突)
@@ -1449,14 +1463,14 @@
       tcw.checked = CHK_CLEAR_WHITE;
       tcw.onchange = function () {
         CHK_CLEAR_WHITE = tcw.checked;
-        try { localStorage.setItem("pf_chkClearWhite", tcw.checked ? "1" : "0"); } catch (e) {}
+        try { localStorage.setItem(PF_KEYS.chkClearWhite, tcw.checked ? "1" : "0"); } catch (e) {}
       };
     }
     if (tak) {
       tak.checked = CHK_ADD_K100;
       tak.onchange = function () {
         CHK_ADD_K100 = tak.checked;
-        try { localStorage.setItem("pf_chkAddK100", tak.checked ? "1" : "0"); } catch (e) {}
+        try { localStorage.setItem(PF_KEYS.chkAddK100, tak.checked ? "1" : "0"); } catch (e) {}
       };
     }
     if (tou) {
@@ -1475,7 +1489,7 @@
         if (isNaN(v) || v <= 0) return;
         if (v > 10) { v = 10; twIn.value = "10"; }   // 与 jsx 侧钳位一致, 顺手纠正显示
         TRAP_W = v;
-        try { localStorage.setItem("pf_trapW", String(v)); } catch (eTWw) {}
+        try { localStorage.setItem(PF_KEYS.trapW, String(v)); } catch (eTWw) {}
       };
     }
     // v11.90: 卡⑩ 对照透明度 —— 与上一段同一套: 只落盘, 不发 jsx、不重扫。
@@ -1489,7 +1503,7 @@
         if (v < 5) { v = 5; opIn.value = "5"; }
         if (v > 95) { v = 95; opIn.value = "95"; }
         SNAP_OP = v;
-        try { localStorage.setItem("pf_snapOp", String(v)); } catch (eSow) {}
+        try { localStorage.setItem(PF_KEYS.snapOp, String(v)); } catch (eSow) {}
       };
     }
   }
@@ -2670,7 +2684,7 @@
   // v10.28: 两版「解锁全部」统一写入口 —— 简洁版/分级版任一勾选即同步, 修复两版勾选不同步
   function syncOvpUnlock(v) {
     CHK_OVP_UNLOCK = v;
-    try { localStorage.setItem("pf_chkOvpUnlock", v ? "1" : "0"); } catch (e) {}
+    try { localStorage.setItem(PF_KEYS.chkOvpUnlock, v ? "1" : "0"); } catch (e) {}
     // v11.39: 叠印两版(简洁/分级)的 DOM 常驻, 勾选态却各存一份 ——
     //   原实现只写内存+存档, 另一版要等下次 run() 整块重绘才跟上, 期间两版显示相反。
     //   这里直接把两处 DOM 一并同步(值相同 ⇒ 不会再触发 onchange, 无回环)。
@@ -2708,12 +2722,12 @@
   // v10.14: 分级版规则勾选(清除需处理叠印默认勾 / 单黑加叠印默认不勾 —— zhiban 同款)
   var CHK_CLEAR_WHITE = true, CHK_ADD_K100 = false;
   try {
-    if (localStorage.getItem("pf_chkShow") !== null) CHK_SHOW = localStorage.getItem("pf_chkShow") === "1";
-    if (localStorage.getItem("pf_chkUnlock") !== null) CHK_UNLOCK = localStorage.getItem("pf_chkUnlock") === "1";
-    if (localStorage.getItem("pf_chkOvpUnlock") !== null) CHK_OVP_UNLOCK = localStorage.getItem("pf_chkOvpUnlock") === "1";
-    if (localStorage.getItem("pf_chkRbUnlock") !== null) CHK_RB_UNLOCK = localStorage.getItem("pf_chkRbUnlock") === "1";   // v11.91
-    if (localStorage.getItem("pf_chkClearWhite") !== null) CHK_CLEAR_WHITE = localStorage.getItem("pf_chkClearWhite") === "1";
-    if (localStorage.getItem("pf_chkAddK100") !== null) CHK_ADD_K100 = localStorage.getItem("pf_chkAddK100") === "1";
+    if (localStorage.getItem(PF_KEYS.chkShow) !== null) CHK_SHOW = localStorage.getItem(PF_KEYS.chkShow) === "1";
+    if (localStorage.getItem(PF_KEYS.chkUnlock) !== null) CHK_UNLOCK = localStorage.getItem(PF_KEYS.chkUnlock) === "1";
+    if (localStorage.getItem(PF_KEYS.chkOvpUnlock) !== null) CHK_OVP_UNLOCK = localStorage.getItem(PF_KEYS.chkOvpUnlock) === "1";
+    if (localStorage.getItem(PF_KEYS.chkRbUnlock) !== null) CHK_RB_UNLOCK = localStorage.getItem(PF_KEYS.chkRbUnlock) === "1";   // v11.91
+    if (localStorage.getItem(PF_KEYS.chkClearWhite) !== null) CHK_CLEAR_WHITE = localStorage.getItem(PF_KEYS.chkClearWhite) === "1";
+    if (localStorage.getItem(PF_KEYS.chkAddK100) !== null) CHK_ADD_K100 = localStorage.getItem(PF_KEYS.chkAddK100) === "1";
   } catch (eLS) {}
 
   // v5.6/体验①: 上次结果的文档指纹; 供动作入口的 docGuard 比对(切换过文档就拦下)
@@ -3128,7 +3142,7 @@
   // v11.109: 「忽略细边」—— 腐蚀跑**两遍**。
   //   代价(必须说清): 真正的细微改动(同样 ≤3~4 像素宽)也会被一并忽略。
   var DIFF_EDGE = false;
-  try { if (localStorage.getItem("pf_diffEdge") === "1") DIFF_EDGE = true; } catch (eEdge) {}
+  try { if (localStorage.getItem(PF_KEYS.diffEdge) === "1") DIFF_EDGE = true; } catch (eEdge) {}
   // v11.110: 碎框合并距离(mm)。
   //   ⚠ 别再改回 6: 合并用的是 union box(外接矩形), 天然覆盖中间空白, 与"指出哪儿变了"
   //     这个目的直接冲突。
@@ -3138,7 +3152,7 @@
   // 档位落盘(0/1/2) —— 与其它偏好同一套: 本地存档, 重开面板还在
   var DIFF_SEN = 1;
   try {
-    var senSaved = localStorage.getItem("pf_diffSen");
+    var senSaved = localStorage.getItem(PF_KEYS.diffSen);
     if (senSaved === "0" || senSaved === "1" || senSaved === "2") DIFF_SEN = Number(senSaved);
   } catch (eSen) {}
   function diffParams() { return DIFF_PRESETS[DIFF_SEN] || DIFF_PRESETS[1]; }
@@ -3371,7 +3385,7 @@
   // v11.109: 勾/取消「忽略细边」—— 只改腐蚀遍数, 不自动重跑
   function onDiffEdge(on) {
     DIFF_EDGE = !!on;
-    try { localStorage.setItem("pf_diffEdge", DIFF_EDGE ? "1" : "0"); } catch (eEg) {}
+    try { localStorage.setItem(PF_KEYS.diffEdge, DIFF_EDGE ? "1" : "0"); } catch (eEg) {}
     showNotice(DIFF_EDGE
       ? "已忽略 0.2mm 以内的细边，点「比对变化」看结果。"
     : "已恢复细边检测，点「比对变化」看结果。");
@@ -3383,7 +3397,7 @@
     var sNum = parseInt(el.getAttribute("data-s"), 10);
     if (!(sNum >= 0 && sNum <= 2)) return;
     DIFF_SEN = sNum;
-    try { localStorage.setItem("pf_diffSen", String(sNum)); } catch (eS) {}
+    try { localStorage.setItem(PF_KEYS.diffSen, String(sNum)); } catch (eS) {}
     var seg = $("diffSeg");
     if (seg) {
       var its = seg.getElementsByTagName("i");

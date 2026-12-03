@@ -1,10 +1,21 @@
-印前检查-雪糕  v12.46  (Adobe Illustrator 面板扩展)
+印前检查-雪糕  v12.47  (Adobe Illustrator 面板扩展)
 ==================================================
 
 变更日志: v3.1 起的全部版本, 最新在前。
 每条只留「改了什么」; 为什么这么改、踩过什么坑, 见 .workbuddy/memory/ 与 git 历史。
 
 ==================================================
+
+v12.47  (2026-12-03)
+  [重构] localStorage 键集中化(雪糕: "localStorage 键集中化。也做了")
+    · 19 个键名(F 盘老存档里那些 pf_xxx 字符串)原来散落在 main.js 各处, 靠手抄保持一致
+    · 现在收进一张 PF_KEYS 表(var PF_KEYS = { clean: "pf_clean", ... }), 43 处调用改写为
+      localStorage.getItem(PF_KEYS.clean) / setItem(PF_KEYS.clean, ...) 这样的形式
+    · 键名取值**逐字没动**, 老存档(pf_order2 / pf_th / pf_chkShow ...)一个都不失效
+    · PF_EXPAND_KEY / PF_OVP_MODE_KEY 两条老常量改成表的别名, 不再各自留一份字面量
+    · 两条注释里手写的 localStorage["pf_th"] 也改成 PF_KEYS.th, 免得以后改键名时漏改
+    · 新增回归 bt174: 守"19 键逐字一致 / 无字面键调用 / 每键名全文件只出现一次 / 两常量确为别名"
+    · 纯内部重构, 零行为变化、零视觉变化
 
 v12.46  (2026-12-03)
   [样式] CSS 死类清理(雪糕: "CSS 死类清理")
