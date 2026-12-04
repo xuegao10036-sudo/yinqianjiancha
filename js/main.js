@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261204-07";
+  var JS_BUILD = "20261204-11";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.55";
+  var JSX_BUILD = "12.59";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1354,6 +1354,16 @@
         parts.push('<span class="fms-seg">' + esc(arr[i][0]) + " " + (seg / 1000).toFixed(1) + "s</span>");
         prev = arr[i][1];
         total = arr[i][1];
+      }
+      // v12.58: 「遍历」这 57s 的明细(jsx 的 res.sub) —— 只列 ≥0.5s 的桶, 免得页脚过长。
+      //   顺序与 jsx 一致: 出血 / 文字 / 图形油墨 / 图片 / 符号 / 结构。
+      if (d.sub && d.sub.length) {
+        var subs = [];
+        for (i = 0; i < d.sub.length; i++) {
+          if (!d.sub[i] || d.sub[i][1] < 500) continue;
+          subs.push(esc(d.sub[i][0]) + " " + (d.sub[i][1] / 1000).toFixed(1) + "s");
+        }
+        if (subs.length) parts.push('<span class="fms-seg">遍历明细 ' + subs.join(" · ") + "</span>");
       }
       // tabindex+role: 键盘也能 Tab 到、回车展开(与鼠标同一条 data-pf-ms 通路)。
       // 明细**不用 querySelector 去取** —— 老测试(bt136)的假 DOM 节点只实现了

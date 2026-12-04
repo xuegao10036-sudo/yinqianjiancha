@@ -19,8 +19,16 @@ function pfStringify(value) {
       .replace(/\n/g, "\\n")
       .replace(/\t/g, "\\t")
       // v8.6: 兜底转义其余 C0 控制字符(0x00~0x1F, 含 \b \f \v)。
-      //   ⚠ 必须补足 4 位十六进制: 0x10~0x1F 直接拼 "\u000"+h 会得到 5 位(f), 仍非法。
+      //   ⚠ 必须补足 4 位十六进制: 0x10~0x1F 直接拼 "\u000"+h 会得到 5 位(如 \u0001f), 仍非法。
       .replace(/[\u0000-\u001f]/g, function (c) {
+        return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
+      })
+      // v12.57: 非 ASCII(中文 / 全角标点 / 代理位)一律转 \uXXXX —— 转义后整串**纯 ASCII**,
+      //   这正是当年上 Base64 想解决的事(任何传输层都破坏不了), 但省掉 ES3 端逐字符 UTF-8
+      //   位运算 + 三分组 Base64 打包, 以及前端 atob + 逐字节重建字符串; 体积也不再多 33%。
+      //   孤立代理照旧按码元转义(JSON.parse 还原回同一码元) —— v8.8「不许落裸控制字符、
+      //   不许出 5 位半残转义」的口径不变。
+      .replace(/[\u0080-\uffff]/g, function (c) {
         return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
       });
   }
@@ -52,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.55";
+var PF_BUILD = "12.59";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -527,64 +535,13 @@ function pfSampleAddTop(list, rec, key, cap, field, dir) {
   list.splice(j, 0, rec);
 }
 
-// 统一返回出口: Base64 编码(仅含字母数字 +/ =,任何传输层都无法破坏)
-function pfUtf8Bytes(str) {
-  var bytes = [];
-  for (var i = 0; i < str.length; i++) {
-    var c = str.charCodeAt(i);
-    if (c < 0x80) bytes.push(c);
-    else if (c < 0x800) {
-      bytes.push(0xC0 | (c >> 6));
-      bytes.push(0x80 | (c & 0x3F));
-    } else if (c < 0xD800 || c >= 0xE000) {
-      bytes.push(0xE0 | (c >> 12));
-      bytes.push(0x80 | ((c >> 6) & 0x3F));
-      bytes.push(0x80 | (c & 0x3F));
-    } else if (c <= 0xDBFF) {
-      // v8.8: 高代理 —— 只有紧跟低代理才组成码位。孤立时(含出现在串尾)旧实现会读到
-      //   charCodeAt 越界返回的 NaN，编出 F0 80 80 80(超长编码 U+0000) ⇒ 落进 JSON
-      //   就是**裸控制字符** ⇒ 前端 JSON.parse 拒收 ⇒ 整轮结果作废。现替换为 U+FFFD。
-      var c2 = (i + 1 < str.length) ? str.charCodeAt(i + 1) : -1;
-      if (c2 >= 0xDC00 && c2 <= 0xDFFF) {
-        i++;
-        var cp = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
-        bytes.push(0xF0 | (cp >> 18));
-        bytes.push(0x80 | ((cp >> 12) & 0x3F));
-        bytes.push(0x80 | ((cp >> 6) & 0x3F));
-        bytes.push(0x80 | (cp & 0x3F));
-      } else {
-        bytes.push(0xEF); bytes.push(0xBF); bytes.push(0xBD);
-      }
-    } else {
-      // v8.8: 孤立低代理(0xDC00~0xDFFF) 同样无法表示，一并替换为 U+FFFD
-      bytes.push(0xEF); bytes.push(0xBF); bytes.push(0xBD);
-    }
-  }
-  return bytes;
-}
-
-function pfBase64(str) {
-  var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  var bytes = pfUtf8Bytes(str);
-  // v11.1(审查 ⑬): out += ... 改成"按块 push + 末次 join"。
-  var buf = [];
-  var i = 0;
-  while (i < bytes.length) {
-    var b1 = bytes[i++];
-    var b2 = (i < bytes.length) ? bytes[i++] : -1;
-    var b3 = (i < bytes.length) ? bytes[i++] : -1;
-    var has2 = (b2 !== -1), has3 = (b3 !== -1);
-    var n = (b1 << 16) | ((has2 ? b2 : 0) << 8) | (has3 ? b3 : 0);
-    buf.push(chars.charAt((n >> 18) & 63) + chars.charAt((n >> 12) & 63) +
-             (has2 ? chars.charAt((n >> 6) & 63) : "=") +
-             (has3 ? chars.charAt(n & 63) : "="));
-  }
-  return buf.join("");
-}
-
+// 统一返回出口: 纯 ASCII 的 JSON(v12.57)
+//   pfStringify 已把非 ASCII 全部转成 \uXXXX ⇒ 返回值里不含任何非 ASCII 字节,
+//   传输层(CEP evalScript)无从破坏 —— 与当年上 Base64 的目的相同, 但少了两次编解码。
+//   ⚠ 前端 parseResult 本来就三路兼容(URL 编码 / Base64 / 裸 JSON), 这里落到第三路。
 function pfReturn(res) {
   try { res.build = PF_BUILD; } catch (e) {}
-  return pfBase64(pfStringify(res));
+  return pfStringify(res);
 }
 
 // ============================================================
@@ -796,6 +753,10 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // v11.81: 定位缓存重置 —— 必须在**任何扫描之前**。它同时充当"本轮各卡开关"的快照，
     //   定位端靠这份快照判断"这张卡这轮到底扫没扫过"（没扫过就回落旧路径重算）。
     pfLocCacheReset(doc, CK);
+    // v12.57: 轮初清空**stat 记忆**(只清这层, 像素缓存本身仍跨轮保活) ——
+    //   见 pfPxStatMem: 一轮里同一路径只 stat 一次, 但下一轮必须重新 stat,
+    //   否则用户把链接图换成高清版后永远发现不了。
+    pfPxStatReset();
     // v11.82 起本打算"按轮清空"光栅图缓存, 理由是一张链接图可能在外部被换成高清版(路径不变),
     //   不清就会一直读到旧像素 ⇒ 分辨率偏低一直误报。但那个做法把代价压在了每次检查上:
     //   每轮都要把每张链接图**重新 open + 读 4KB**, 图挂网络盘时几十张就能拖出十几秒。
@@ -858,10 +819,19 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       }
     }
 
+    // v12.58(性能: 雪糕给了大稿分段 清理18.7s/遍历57.0s): 主遍历内**再切一刀**。
+    //   「遍历」这 57s 到底花在出血(逐对象 geometricBounds)、文字(characterAttributes +
+    //   溢出判定)、图形油墨(scanPathInk 的色值/叠印)、图片(resoCheck/链接)、符号下钻,
+    //   还是纯递归本身 —— 不量出来就只能猜。计时器只在 PF_TIMING 下累加, 开销是每处
+    //   两次 new Date(), 相对一次跨桥属性读可忽略; 结果走 res.sub, 页脚展开区单独一行。
+    var __sub = { bleed: 0, text: 0, ink: 0, img: 0, sym: 0 };
+    function __pfNow() { return (new Date()).getTime(); }
+    function __pfAdd(k, t) { if (PF_TIMING) __sub[k] += (new Date()).getTime() - t; }
+
     // 出血测量(v3.7): 可见性由树遍历上下文保证——隐藏图层/隐藏组的子树根本
     // 不会到达这里,对象自身 hidden 已在 visitItem 排除,无需再沿 parent 链
     // 向上检查;bounds 先行做重叠预测试(纯算术),任一重叠才读 guides。
-    function bleedOf(it, checkGuides) {
+    function bleedOfRaw(it, checkGuides) {
       if (!CK.ab) return; // v10.0: 卡①关 ⇒ 整段出血实测跳过(不再逐对象读 geometricBounds)
       var gb = null;
       try { gb = it.geometricBounds; } catch (ebg) { return; }
@@ -874,6 +844,13 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       if (!anyOverlap) return;
       if (checkGuides) { try { if (it.guides === true) return; } catch (eig) {} }
       measureItem(gb);
+    }
+    // v12.58: 计时外壳(名字保持不变, 调用点一处都不用改)
+    function bleedOf(it, checkGuides) {
+      if (!PF_TIMING || !CK.ab) { bleedOfRaw(it, checkGuides); return; }
+      var __b = __pfNow();
+      bleedOfRaw(it, checkGuides);
+      __pfAdd("bleed", __b);
     }
 
     // ---------- 2. 色彩模式 ----------
@@ -1441,7 +1418,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         //   同一帧要付 5 次链解析的跨桥成本;现在一次取回 ca 全程复用。
         var ca = null;
         if (CK.ft || CK.ik || CK.ov) {
+          var __ct = __pfNow();
           try { ca = it.textRange.characterAttributes; } catch (eCa) { ca = null; }
+          __pfAdd("text", __ct);
         }
         // v8.6: 片段只取一次 —— pfSnippet 是一次跨桥读(contents)+正则
         var snip = null;
@@ -1468,7 +1447,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             }
           } catch (eSz) {}
           // v12.29: 文本溢出(只对区域文字; 判据与三态说明见 pfOversetInfo)
+          var __ot = __pfNow();
           var ovi = pfOversetInfo(it);
+          __pfAdd("text", __ot);
           if (ovi === null) overset.failed++;
           else if (ovi.over) {
             overset.count++;
@@ -1546,7 +1527,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       if (tn === "PathItem") {
         if (!skipBleed) bleedOf(it, true);  // v5.25 出血先于配额;v10.0 剪枝子树跳过出血
         if (!underQuota("path")) { black.path.truncated = true; black.overprint.truncated = true; return; } // v10.35: 叠印同步挂截断
+        var __ik = __pfNow();
         scanPathInk(it);
+        __pfAdd("ink", __ik);
         return;
       }
       if (tn === "CompoundPathItem") {
@@ -1555,7 +1538,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         // ⚠ v11.82: 第 2 参**必须**传它自己 —— 见 scanPathInk 第 2 参说明。
         //   漏传 ⇒ 入池的成了 pathItems[0] 这个组件; 而组件不是可选中对象,
         //   塞进 doc.selection 与 v11.48 同类(原生层崩, try/catch 接不住)。
+        var __ck = __pfNow();
         try { scanPathInk(it.pathItems[0], it); } catch (eC) {}
+        __pfAdd("ink", __ck);
         // ⚠ v10.53(审查 A2, **待真机验证再动**): 复合路径的叠印口径目前**三处不一致** ——
         //   ① 这里(检查端)只读 pathItems[0] 这一个组件;
         //   ② 动作侧文档级循环(doc.compoundPathItems)把 CompoundPathItem 自身交给
@@ -1593,9 +1578,11 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             //   ⚠ 出错也要复原 curSym，否则后续对象会被错记到这个实例上。
             var symPrev = curSym;
             curSym = it;
+            var __st = __pfNow();
             try {
               for (var sk = 0; sk < skLim; sk++) visitItem(symKids[sk], depth + 1);
             } catch (eSK) { curSym = symPrev; throw eSK; }
+            __pfAdd("sym", __st);
             curSym = symPrev;
             symbols.scanned++;
           }
@@ -1607,7 +1594,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         if (!underQuota("raster")) { reso.truncated = true; imgs.truncated = true; return; }
         imgs.embeddedCount++; // v5.7: 只统计可见的嵌入位图
         var embLb = embName(it, rasterIdx, "(嵌入位图" + (rasterIdx + 1) + ")");
+        var __rt = __pfNow();
         resoCheck(it, embLb);
+        __pfAdd("img", __rt);
         rasterIdx++;
         return;
       }
@@ -1641,7 +1630,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       var isVec = (extB === "ai" || extB === "ait" || extB === "pdf" || extB === "eps" ||
                    extB === "svg" || extB === "svgz");
       if (CK.rs && !isVec) { // v10.0: 卡⑤关 ⇒ 不去读 item.name/file 拼标签
+        var __pt = __pfNow();
         resoCheck(it, imgName(it, "(链接图" + (placedIdx + 1) + ")"));
+        __pfAdd("img", __pt);
       }
       placedIdx++;
     }
@@ -1708,6 +1699,17 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     } catch (eW) { sawHidden = true; }      // v8.1: 顶层图层读不到 ⇒ 同上
 
     mark("遍历");   // 主扫描(字体/油墨/图片/出血都在这一趟里)
+    // v12.58: 遍历内部的五个桶 + 结构开销(遍历总时长 - 五个桶)
+    if (PF_TIMING) {
+      var __walkMs = 0;
+      try { __walkMs = __ms[__ms.length - 1][1] - (__ms.length > 1 ? __ms[__ms.length - 2][1] : 0); } catch (eWM) {}
+      var __sumSub = __sub.bleed + __sub.text + __sub.ink + __sub.img + __sub.sym;
+      res.sub = [
+        ["出血", __sub.bleed], ["文字", __sub.text], ["图形油墨", __sub.ink],
+        ["图片", __sub.img], ["符号", __sub.sym],
+        ["结构", __walkMs - __sumSub > 0 ? __walkMs - __sumSub : 0]
+      ];
+    }
 
     // ---------- v5.21: 隐藏文字统计 ----------
     // 树遍历跳过隐藏子树(提速优化),隐藏文字因此不进 totalText/缺失检测;
@@ -3564,21 +3566,90 @@ function pfEntryOf(items, it) {
   return null;
 }
 
+// v12.59(性能: 邻接判定加空间网格): 候选集缩小, 判定规则一个字不改。
+//   背景: v12.57/12.58 之前, 每个专色都要线性遍历整个 peers 池(专色+四色), 每个四色
+//     又要线性遍历 spots ⇒ 包装稿几千条路径时是 O(N·M)。雪糕的大稿里「专色」这一段
+//     只占 1.1s, 但条码/角标类稿子条数一多就会明显; 且这段以后还会被反复调用。
+//   做法: 把 peers / spots 按 72pt 网格登记一次(box.left 落格), 查询时只取「查询盒 ± tol」
+//     覆盖到的格子。**关键是这个剪枝是无损的**: 两个盒子只要 pfBBoxNear 成立(任一方向
+//     间隙 ≤ tol), 它们的 x 区间与 y 区间就必然各自在「A ± tol」范围内相交 ⇒ 交叠点所在
+//     的那个格子同时被两边覆盖 ⇒ 一定被查到。
+//   兜底: 单个对象覆盖格子数 > PF_NEAR_MAX_CELLS ⇒ 进 overflow, 每次都参与(不漏判);
+//     查询范围过大或坐标异常(非有限数) ⇒ 直接返回整个池子, 退回完整扫描。
+//   同族跳过 / 遮挡否决仍在候选集上逐条跑, 顺序无关(只问"有没有一个能成立”)。
+var PF_NEAR_CELL = 72;        // pt, 约 1 英寸; 只影响性能, 不影响判定精度
+var PF_NEAR_MAX_CELLS = 64;   // 单对象最多登记/查询的格子数
+var PF_NEAR_MARK_SEQ = 0;     // 去重标记序号(候选集里同一 entry 可能被多个格子命中)
+function pfNearCellRange(box, tol, cell) {
+  var B;
+  try { B = pfBoxNorm(box); } catch (e) { return null; }
+  if (!B || !isFinite(B.nx0) || !isFinite(B.nx1) || !isFinite(B.ny0) || !isFinite(B.ny1)) return null;
+  var x0 = Math.floor((B.nx0 - tol) / cell), x1 = Math.floor((B.nx1 + tol) / cell);
+  var y0 = Math.floor((B.ny0 - tol) / cell), y1 = Math.floor((B.ny1 + tol) / cell);
+  var count = (x1 - x0 + 1) * (y1 - y0 + 1);
+  if (!(count > 0) || count > PF_NEAR_MAX_CELLS || !isFinite(count)) return null;
+  return { x0: x0, x1: x1, y0: y0, y1: y1 };
+}
+function pfNearIndexBuild(items) {
+  var idx = { items: items || [], buckets: {}, overflow: [], cell: PF_NEAR_CELL };
+  for (var i = 0; i < idx.items.length; i++) {
+    var e = idx.items[i], r = pfNearCellRange(e, 0, idx.cell);
+    if (!r) { idx.overflow.push(e); continue; }   // 超大/异常 ⇒ 每次查询都带上
+    for (var x = r.x0; x <= r.x1; x++) {
+      for (var y = r.y0; y <= r.y1; y++) {
+        var key = "g" + x + "_" + y;
+        if (!idx.buckets[key]) idx.buckets[key] = [];
+        idx.buckets[key].push(e);
+      }
+    }
+  }
+  return idx;
+}
+function pfNearIndexCandidates(box, idx, tol) {
+  if (!idx || !idx.items) return null;
+  var r = pfNearCellRange(box, tol, idx.cell);
+  if (!r) return idx.items;                      // 查询盒太大/坐标异常 ⇒ 全量, 宁可慢不可漏
+  var out = [], mark = ++PF_NEAR_MARK_SEQ;
+  if (PF_NEAR_MARK_SEQ > 2000000000) { PF_NEAR_MARK_SEQ = 1; mark = 1; }
+  for (var x = r.x0; x <= r.x1; x++) {
+    for (var y = r.y0; y <= r.y1; y++) {
+      var a = idx.buckets["g" + x + "_" + y];
+      if (!a) continue;
+      for (var i = 0; i < a.length; i++) {
+        var e = a[i];
+        if (!e || e._pfNearMark === mark) continue;
+        e._pfNearMark = mark;
+        out.push(e);
+      }
+    }
+  }
+  for (var j = 0; j < idx.overflow.length; j++) {
+    var o = idx.overflow[j];
+    if (!o || o._pfNearMark === mark) continue;
+    o._pfNearMark = mark;
+    out.push(o);
+  }
+  return out;
+}
+
 // 该图元是否与 peers 里**除自己以外**的任一项相邻
 //   self : 自己的 pageItem 引用 —— 必须传! peers 池里含自己(专色的邻居包括别的专色),
 //          不按引用排除会让每个专色都"与自己相邻" ⇒ 退化成"一律加"。
 //          ⚠ 不能靠 item.it === ... 判断: 手搓的 box 没有 .it 属性, 那个比较恒为 false。
 //   ⚠ 注意 peers 池**本身**决定规则(专色看 专色+四色 / 四色只看专色), 遮挡判定只是
 //     在"已判相邻"的基础上再做一次否决, 不改变谁能当邻居。
-function pfNearPeer(box, peers, tol, self, occ) {
-  var n = peers.length;
+//   index(v12.59): 可选的 pfNearIndexBuild 结果; 不传就保持原来的完整扫描(老调用点/单测不受影响)。
+function pfNearPeer(box, peers, tol, self, occ, index) {
+  var pool = index ? pfNearIndexCandidates(box, index, tol) : null;
+  if (!pool) pool = peers;
+  var n = pool.length;
   for (var i = 0; i < n; i++) {
-    if (self && peers[i].it === self) continue;
-    if (!pfBBoxNear(box, peers[i], tol)) continue;
+    if (self && pool[i].it === self) continue;
+    if (!pfBBoxNear(box, pool[i], tol)) continue;
     // v12.13: 同一种墨 ⇒ 不算相邻(同色版上没有套印缝, 见 PF_NEAR_SAME_SKIP 的说明)。
     //   手搓 box 没有 fc ⇒ pfSameInkEntry 返回 false ⇒ 保持旧行为。
-    if (PF_NEAR_SAME_SKIP && pfSameInkEntry(box, peers[i])) continue;
-    if (occ && pfObstructed(box, peers[i], occ, tol)) continue;   // 被隔开 ⇒ 不算相邻
+    if (PF_NEAR_SAME_SKIP && pfSameInkEntry(box, pool[i])) continue;
+    if (occ && pfObstructed(box, pool[i], occ, tol)) continue;   // 被隔开 ⇒ 不算相邻
     return true;
   }
   return false;
@@ -3610,10 +3681,12 @@ function pfSpotScan(doc) {
   var peers = [], j;
   for (j = 0; j < spots.length; j++) peers.push(spots[j]);
   for (j = 0; j < cmyks.length; j++) peers.push(cmyks[j]);
+  // v12.59: 两个索引各建一次(不是每对象建一次!) —— 一个给专色查 peers, 一个给四色查 spots
+  var peerIndex = pfNearIndexBuild(peers), spotIndex = pfNearIndexBuild(spots);
 
   st.spotTotal = spots.length;
   for (i = 0; i < spots.length; i++) {
-    if (!pfNearPeer(spots[i], peers, PF_TRAP_TOL, spots[i].it, col.items)) { st.spotIdle++; continue; }
+    if (!pfNearPeer(spots[i], peers, PF_TRAP_TOL, spots[i].it, col.items, peerIndex)) { st.spotIdle++; continue; }
     fc = spots[i].fc;      // v12.13: 用收集时存的那份 —— 复合路径的 it.fillColor 读出来是 null
     // v11.95(雪糕): 已有**同族**描边(比如自己那圈 3mm 专色描边)算「已加」, 但仍留在
     //   「需加」里 —— 表格「需加 / 已加 / 待加」三列才平账。执行端 pfTrapStrokeApply
@@ -3634,7 +3707,7 @@ function pfSpotScan(doc) {
     //     摘掉, 也别在 pfFillKind 里把它改判成 white/other —— 贴着单黑的专色照旧要陷印,
     //     它仍然是一个真实的邻居(改判成白会让那个专色误走「只贴白不处理」)。
     if (fc && pfIsK100Raw(fc)) continue;
-    if (!pfNearPeer(cmyks[i], spots, PF_TRAP_TOL, cmyks[i].it, col.items)) continue;   // 四色的相邻源只认专色
+    if (!pfNearPeer(cmyks[i], spots, PF_TRAP_TOL, cmyks[i].it, col.items, spotIndex)) continue;   // 四色的相邻源只认专色
     ss = fc ? pfStrokeState(cmyks[i].it, fc) : 0;
     if (ss === 2) { st.strokeKept++; continue; }     // 同上: 别的颜色的描边不动
     st.cmykAdj++;
@@ -3662,6 +3735,7 @@ function pfSpotSelectAll() {
     var peers = [], j;
     for (j = 0; j < spots.length; j++) peers.push(spots[j]);
     for (j = 0; j < cmyks.length; j++) peers.push(cmyks[j]);
+    var peerIndex = pfNearIndexBuild(peers), spotIndex = pfNearIndexBuild(spots);   // v12.59
 
     var list = [], skipped = 0, nSpot = 0, nCmyk = 0, nIdle = 0, nKept = 0, fcP, ssP;
     // 返回 true = 真的进了选区 —— 计数只认真正选中的, 锁定的不能算进 "已选中 N 个"
@@ -3672,7 +3746,7 @@ function pfSpotSelectAll() {
       return true;
     }
     for (i = 0; i < spots.length; i++) {
-      if (!pfNearPeer(spots[i], peers, PF_TRAP_TOL, spots[i].it, col.items)) { nIdle++; continue; }   // 只贴白/空白/被隔开
+      if (!pfNearPeer(spots[i], peers, PF_TRAP_TOL, spots[i].it, col.items, peerIndex)) { nIdle++; continue; }   // 只贴白/空白/被隔开
       // v11.96: 已有其他颜色描边的**不选** —— 执行端也不会动它, 选进选区只会让用户
       //   以为"这些也要改", 白担一次心跳。
       try { fcP = spots[i].fc; } catch (eFp) { fcP = null; }   // v12.13: 复合路径要用收集时那份
@@ -3684,7 +3758,7 @@ function pfSpotSelectAll() {
       try { fcP = cmyks[i].fc; } catch (eFc2) { fcP = null; }   // v12.13: 同上
       // v12.18: 单黑(K100)不选 —— 口径同 pfSpotScan, 否则「选中 N 个」与「处理 N 个」对不上账
       if (fcP && pfIsK100Raw(fcP)) continue;
-      if (!pfNearPeer(cmyks[i], spots, PF_TRAP_TOL, cmyks[i].it, col.items)) continue;
+      if (!pfNearPeer(cmyks[i], spots, PF_TRAP_TOL, cmyks[i].it, col.items, spotIndex)) continue;
       ssP = fcP ? pfStrokeState(cmyks[i].it, fcP) : 0;
       if (ssP === 2) { nKept++; continue; }
       if (pick(cmyks[i])) nCmyk++;
@@ -4007,9 +4081,10 @@ function pfSpotTrap(strokeMM, align) {
     var peers = [], cj;
     for (cj = 0; cj < spots.length; cj++) peers.push(spots[cj]);
     for (cj = 0; cj < cmyks.length; cj++) peers.push(cmyks[cj]);
+    var peerIndex = pfNearIndexBuild(peers), spotIndex = pfNearIndexBuild(spots);   // v12.59
     // 需要陷印的专色(与四色或另一个专色相邻) —— 用来判断"是否真的无事可做"
     var needSpot = 0, ck;
-    for (ck = 0; ck < spots.length; ck++) if (pfNearPeer(spots[ck], peers, PF_TRAP_TOL, spots[ck].it, col.items)) needSpot++;
+    for (ck = 0; ck < spots.length; ck++) if (pfNearPeer(spots[ck], peers, PF_TRAP_TOL, spots[ck].it, col.items, peerIndex)) needSpot++;
 
     // 半自动 —— 必须有选中。无选中且文档里有"需陷印的专色" ⇒ 报错而不是改全篇。
     var roots = [], useSel = false, fromPending = false;
@@ -4053,14 +4128,14 @@ function pfSpotTrap(strokeMM, align) {
       var box = pfEntryOf(col.items, pi) || { l: b[0], t: b[1], r: b[2], b: b[3] };
       if (k === "spot") {
         // 专色: 与四色或另一个专色相邻才加; 只贴白/空白 ⇒ 跳过
-        if (!pfNearPeer(box, peers, PF_TRAP_TOL, pi, col.items)) { spotIdle++; return; }
+        if (!pfNearPeer(box, peers, PF_TRAP_TOL, pi, col.items, peerIndex)) { spotIdle++; return; }
       } else {
         // v12.18: 单黑(K100)一律不加描边叠印 —— 口径同 pfSpotScan / pfSpotSelectAll。
         //   故意**不**计进 cmykFar: 它本来就不该处理, 报成「不贴专色的四色 N 个未处理」
         //   会让人以为漏了一批, 所以静默跳过。
         if (pfIsK100Raw(fc)) return;
         // 四色: 只认专色做相邻源; 贴四色/白色 ⇒ 跳过
-        if (!pfNearPeer(box, spots, PF_TRAP_TOL, pi, col.items)) { cmykFar++; return; }
+        if (!pfNearPeer(box, spots, PF_TRAP_TOL, pi, col.items, spotIndex)) { cmykFar++; return; }
       }
       // 锁定/隐藏一律不动(需用户先解锁, 与叠印卡同一原则)
       var bi = null; try { bi = pfBlockInfo(pi); } catch (e3) { bi = null; }
@@ -4524,7 +4599,12 @@ function pfPpiOf(item) {
 // 链接图文件的像素宽高 —— 读文件头, 支持 PSD/PSB/PNG/JPEG/TIFF（v11.50）
 //   为什么需要: 见 pfPpiReal 里的真机实测说明。PlacedItem 的 matrix 拿不到真实 ppi。
 //   ⚠ 只读前 4KB, 不做全文件扫描; 结果按**路径**缓存(同一文件置入多份只读一次)。
-var PF_PX_CACHE = [];
+//   v12.57(性能): 由数组线性扫描改成 **路径为键的哈希** — 拼版稿里同一张链接图出现几十次,
+//     旧实现每次都要 O(n) 遍历(上限 800 条)。另加**轮内 stat 记忆**(PF_PX_ST): 同一路径
+//     在一轮检查里只 stat 一次(新 File + length + modified 都是磁盘访问), 轮初重置。
+var PF_PX_CACHE = {};
+var PF_PX_N = 0;
+var PF_PX_ST = {};
 function pfU32be(s, i) {
   return s.charCodeAt(i) * 16777216 + s.charCodeAt(i + 1) * 65536 +
          s.charCodeAt(i + 2) * 256 + s.charCodeAt(i + 3);
@@ -4548,20 +4628,27 @@ function pfPxStat(fp) {
     return l + "|" + m;
   } catch (e0) { return ""; }
 }
+// v12.57: 轮内 stat 记忆 —— 只在本轮内复用, 轮初由 runPreflight 清空;
+//   跨轮不记(外部把链接图换成高清版后, 下一轮要能重新发现), 与 v11.82 的口径一致。
+function pfPxStatMem(fp) {
+  var v = PF_PX_ST[fp];
+  if (v !== undefined) return v;
+  var st = pfPxStat(fp);
+  PF_PX_ST[fp] = st;
+  return st;
+}
+function pfPxStatReset() { PF_PX_ST = {}; }
 function pfPxSize(path) {
   var fp = "";
   try { fp = String(path); } catch (e0) { return null; }
   if (fp === "") return null;
-  var st = pfPxStat(fp), c;
-  for (c = 0; c < PF_PX_CACHE.length; c++) {
-    if (PF_PX_CACHE[c].p !== fp) continue;
-    if (PF_PX_CACHE[c].st === st) return PF_PX_CACHE[c].sz;
-    PF_PX_CACHE.splice(c, 1);      // 文件变了 ⇒ 旧值作废, 下面重读
-    break;
-  }
+  var st = pfPxStatMem(fp), hit = PF_PX_CACHE[fp];
+  if (hit && hit.st === st) return hit.sz;
   var sz = pfPxSizeRaw(fp);
-  if (PF_PX_CACHE.length >= PF_PX_CACHE_MAX) PF_PX_CACHE.shift();
-  PF_PX_CACHE.push({ p: fp, st: st, sz: sz });
+  // 条目数到顶就整体清空 —— 缓存只是加速, 清掉不丢正确性(旧实现是 shift 掉最早一条)
+  if (!hit && PF_PX_N + 1 > PF_PX_CACHE_MAX) { PF_PX_CACHE = {}; PF_PX_N = 0; }
+  if (!hit) PF_PX_N++;
+  PF_PX_CACHE[fp] = { st: st, sz: sz };
   return sz;
 }
 

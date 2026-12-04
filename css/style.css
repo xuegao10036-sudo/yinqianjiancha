@@ -407,7 +407,9 @@ label.chk input[type="checkbox"] {
 /* v12.40: 右对齐 —— label 是 flex:1, 名称右边缘贴到距输入框 8px 的位置,
    这样"名称 + 符号"读完就是一个短语("油墨总量 ≥"), 符号列也自然成一条竖线。
    窄面板下宁可折行也不省略(tip 里有全文)。 */
-.th-name { flex: 1 1 auto; min-width: 0; text-align: right; }
+/* v12.56: 阈值字段名与卡内标签同档 #b6b6b6(原来继承 .th-row 的正文灰 #d6d6d6) ——
+   值 #eeeeee / 单位 #b6b6b6 / 符号 #9c9c9c 的层次不变, 只是"名"退到和卡面一致。 */
+.th-name { flex: 1 1 auto; min-width: 0; text-align: right; color: #b6b6b6; }
 /* v12.40: 阈值符号(< / > / ≥)。颜色只给两条油墨 —— 与卡⑥ 的块色一一对应:
    琥珀 #e8b93e = 「220~300 偏重」黄块, 红 #f06a55 = 「>N 超标」红块。
    其余行灰色: 它们各自只有一档, 不需要用颜色区分。 */
@@ -454,7 +456,11 @@ label.chk input[type="checkbox"] {
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
   margin: 6px 0 2px; font-size: 12px; color: #d6d6d6;
 }
-.trap-lb { flex: none; }
+/* v12.56(雪糕: "对齐描边和描边宽的字体颜色不一样"): 标签文字统一走「字段名」档 #b6b6b6 ——
+   卡⑨ 原来 .trap-lb 自身不写色, 描边宽那行继承 .trap-row 的正文灰 #d6d6d6, 对齐那行继承
+   .trap-eq 的弱文灰 #9c9c9c, 同一个卡里两个标签差了整整两档。
+   ⚠ 与弹层 .th-name、卡片 table.kv 的首列(键) 同档 —— 字段名一律 #b6b6b6, 值才 #eeeeee。 */
+.trap-lb { flex: none; color: #b6b6b6; }
 /* v12.51(雪糕: "方案 4 先只统一视觉"): 数字框统一 60×26 —— 卡内不再单开 56px 一套,
    与弹层 .th-in 同宽同高(左边界对齐、看着是一家)。 */
 .trap-in { width: 60px; flex: none; text-align: left; }
@@ -462,7 +468,8 @@ label.chk input[type="checkbox"] {
    两种形态(胶囊 vs 方框)并存的日子结束。 */
 .trap-eq {
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  color: #9c9c9c; font-size: 12px; margin: 0 0 2px;
+  /* v12.56: 容器回正文灰(标签已自带 #b6b6b6, 换算提示另给弱文灰) —— 原来整行 #9c9c9c */
+  color: #d6d6d6; font-size: 12px; margin: 0 0 2px;
 }
 /* v11.1: 同 .set-sub, 补左右 10px —— 与 .th-row / .set-row 的左右内边距对齐 */
 /* v12.15: 设置弹层里那句「改动后点「确认」保存，点「关闭」放弃」已删, 本类当时已无使用者。
@@ -844,7 +851,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v12.51: 卡⑨ 那处不需要 6px 左偏置(弹层里才要给卡名留位), 在卡内归零。 */
 .trap-eq .ovp-seg { margin-left: 0; }
 /* v12.51: 换算提示固定单行; v12.53: 面板被拖到很窄时允许省略号收尾(不许折行, 也不许把行顶出卡外)。 */
-.trap-eq-h { white-space: nowrap; flex: none; }
+.trap-eq-h { white-space: nowrap; flex: none; color: #9c9c9c; }
 
 /* 分级版四分类行(单黑/专色/需处理), 行距略收 */
 /* v11.1: line-height 1.85 -> 22px。1.85 是全站唯一的**相对**行距(12px 字号 ⇒ 22.2px 行盒),
@@ -863,25 +870,29 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .ink-tbl li { display: flex; align-items: center; gap: 8px; padding: 2px 0 2px 10px; font-size: 12px; line-height: 18px; } /* v11.34: 左内距 0 -> 10(明细统一缩进, 同 table.kv / .sw-tbl) */
 .ink-tbl .ik-dot { width: 15px; height: 15px; flex: none; border-radius: 999px; border: 1px solid #4a4a4a; box-sizing: border-box; }
 .ink-tbl .ik-line { width: 15px; height: 2px; flex: none; border-radius: 999px; }
-.ink-tbl .ik-wh { font-size: 12px; color: #d6d6d6; flex: none; width: 26px; }
+/* v12.56: 油墨行原来「名 #d6d6d6 / 色值 #b6b6b6 / 数量 #d6d6d6」三档乱配 ——
+   同一行里两个数字两种灰。现在统一成 名 #b6b6b6(字段名档) + 三列数值一律 #eeeeee(值档),
+   与 table.kv「键 #b6b6b6 / 值 #eeeeee」、色板卡数字同一条规矩。 */
+.ink-tbl .ik-wh { font-size: 12px; color: #b6b6b6; flex: none; width: 26px; }
 /* v11.26: 色值列**左对齐**且起点固定 —— 雪糕要求 CMYK 四行起笔对齐, 不跟着前面标签宽度走 */
 /* v11.27: CMYK 四个分量各自定宽 —— 不是等宽字体, 靠空格永远对不齐。 */
-.ink-tbl .ik-cv { flex: 0 0 auto; display: flex; gap: 2px; font-size: 12px; color: #b6b6b6; }
+.ink-tbl .ik-cv { flex: 0 0 auto; display: flex; gap: 2px; font-size: 12px; color: #eeeeee; }
 .ink-tbl .ik-cv i { font-style: normal; width: 30px; flex: none; white-space: nowrap; }
 .ink-tbl .ik-cv.ik-cv1 { display: block; width: auto; }
 /* v11.27: 数值与数量**紧跟**色值, 不再各自靠右 —— 否则 "=" 和 "×" 前面会空一大片 */
 /* v11.29: 色值列每格 +4px(共 +16px), 这里把三列的下限各收一点补回来 ——
    保证 330 宽面板下 "×461"(最长数量) 不会被挤出右边界。
    实测内容宽: "填充/描边" 24px、"= 400" 32.5px、"×15" 22px。 */
-.ink-tbl .ik-vl { font-size: 12px; color: #b6b6b6; flex: 0 0 auto; min-width: 36px; text-align: left; }
-.ink-tbl .ik-n { color: #d6d6d6; font-weight: 400; flex: 0 0 auto; min-width: 24px; text-align: left; }
+.ink-tbl .ik-vl { font-size: 12px; color: #eeeeee; flex: 0 0 auto; min-width: 36px; text-align: left; }
+.ink-tbl .ik-n { color: #eeeeee; font-weight: 400; flex: 0 0 auto; min-width: 24px; text-align: left; }
 /* v11.27: 色板卡改成三列表格(总数 / 在用 / 未使用) —— 原先三行同款句式重复。
    ⚠ "在用"不标绿: 一列全绿看不出重点, 只把"未使用 > 0"标红。
    ⚠ 数字列右对齐(表格习惯), 名称列吃剩余宽度。 */
 .sw-tbl { list-style: none; margin: 6px 0 0; padding: 0; }
 .sw-tbl li { display: flex; align-items: center; padding: 2px 0 2px 10px; font-size: 12px; line-height: 18px; } /* v11.30: 16 -> 18(行距 22); v11.34: 左内距 0 -> 10 */
 .sw-tbl .sw-nm { flex: 1 1 auto; min-width: 0; color: #d6d6d6; }
-.sw-tbl b { flex: none; width: 48px; text-align: right; font-weight: 400; color: #b6b6b6; }
+/* v12.56: 色板卡三列数字 #b6b6b6 -> #eeeeee —— 与油墨行数值同档, 名称 .sw-nm 保持 #d6d6d6 */
+.sw-tbl b { flex: none; width: 48px; text-align: right; font-weight: 400; color: #eeeeee; }
 .sw-tbl .sw-h b { font-size: 12px; color: #9c9c9c; }
 /* v12.19: 等宽字体撤掉后, 数字列尽量走等宽数字(字体不带 tnum 特性时浏览器自动忽略) */
 .ik-cv, .ik-vl, .ik-n, .sw-tbl b, table.kv td { font-variant-numeric: tabular-nums; }
