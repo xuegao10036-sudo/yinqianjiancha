@@ -820,27 +820,28 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .ovp-dual[data-m="legacy"] .ovp-tiered,
 .ovp-dual[data-m="tiered"] .ovp-legacy { display: none; }
 
-/* seg 页签: 扁平槽式(v10.23 方案 C) —— #232323 槽底 + 1px #4a4a4a 描边, 选中块纯蓝、无投影。
-   竖向尺寸经 v10.25~v10.27 三轮压到**总高 21px**(容器 padding 匀给块, 不是加高容器):
-   与徽标齐平 ⇒ 卡头高度不变。⚠ 圆角只用 999px 胶囊, 不引入新 border-radius 值。 */
+/* seg 页签: 形状史 —— 扁平槽式(v10.23 方案 C, #232323 槽底 + 1px #4a4a4a 描边 + 纯蓝选中块)
+   → 胶囊 999 → 方框 6px(v12.51) → **无框 + 底部高亮(v12.52, 当前)**。
+   竖向尺寸经 v10.25~v10.27 三轮压到**总高 20px**(容器 padding 匀给块, 不是加高容器):
+   与徽标齐平 ⇒ 卡头高度不变。⚠ 当前已无 border-radius / 无描边, 不再占圆角档。 */
 /* v10.31: 叠印卡名 + 滑块同排 —— 卡名可省略让位, 滑块 flex:none 恒可见 */
 /* v10.33: 加 :not(.ovp-seg)  —— 原选择器把叠印行的 .ovp-seg(也是直接子 span)
    一并命中; 那三个属性对 inline-flex 无效, 当前无视觉副作用, 但语义不精确, 收窄后意图明确。 */
 .set-ck > span:not(.ovp-seg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* v12.51(雪糕: "方案 4 先只统一视觉, 不动结构"): 全站只留**一种**分段控件。
-   原来 弹层叠印/卡⑩ 灵敏度 用胶囊(999 + 块 4px 14px), 卡⑨ 用方框(6 + 块 0 6px),
-   同一类控件两种形态。现在统一到方框: 容器圆角 6、块 padding 4px 6px、块间一条分隔线。
-   ⚠ 选中态仍是白底黑字(v10.47 定的), 一行一条不许拆。 */
-.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 0; background: #1f1f21; border: 1px solid #4a4a4a; border-radius: 6px; overflow: hidden; flex-shrink: 0; vertical-align: middle; }
-.ovp-seg i { display: inline-flex; align-items: center; justify-content: center; height: 20px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #9c9c9c; background: transparent; border-radius: 0; cursor: pointer; }
-.ovp-seg i + i { border-left: 1px solid #4a4a4a; }
+/* v12.52(雪糕: "都改成这种的配色逻辑吧, 不要描边, 选中的底部高亮"): 分段控件第三次改形 ——
+   去掉槽描边与块间分隔线(整个控件只留文字), 选中态改为**底部一道 2px 亮线 + 文字提亮**。
+   理由: 描边槽在深色面板里会多出一条横向硬线, 卡头挤时像"框里框"; 底部高亮是页签式的东西,
+   和顶栏/弹层那种"一排可点的东西"语义一致, 且不抢文字。
+   ⚠ 选中态不再用白底黑字(v10.47~v12.51 那套) —— 底色一铺, 三格并排时像三块补丁。
+   ⚠ 下划线左右各让 6px = 块的左右内距 ⇒ 亮线宽度恒等于文字宽度, 不伸到格里两侧。 */
+.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 0; background: transparent; border: 0; border-radius: 0; flex-shrink: 0; vertical-align: middle; }
+.ovp-seg i { position: relative; display: inline-flex; align-items: center; justify-content: center; height: 20px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #9c9c9c; background: transparent; border-radius: 0; cursor: pointer; }
 .ovp-seg i:hover { color: #d6d6d6; }
-/* v10.31: 选中块与「开始检查」同蓝(#0e639c), hover 同 #1177bb —— 原来是 #4a6da7 */
-/* v10.47(雪糕定): 选中态由「蓝底白字」(#0e639c/#fff, 与顶栏「开始检查」同色, 在弹层里抢眼)
-   改为「白底黑字」(#fff/#111)。黑字压纯白对比约 19:1, 选中项成为弹层里最亮的一块, 焦点明确。
-   ⚠ :hover 必须跟着改成 #fff —— 否则鼠标停在已选项上会闪回蓝底。 */
-.ovp-seg i.on { color: #111; background: #fff; cursor: default; }
-.ovp-seg i.on:hover { background: #fff; }
+.ovp-seg i.on { color: #eeeeee; cursor: default; }
+/* 底部高亮: 2px 亮线压在格底, 与文字同色(#eeeeee) —— 深底上 rgb 238 的白线是这一排最亮的元素,
+   不用蓝(#1a73e8 是复选框的色, 混进来会让人以为是什么状态标记)。 */
+.ovp-seg i.on::after { content: ""; position: absolute; left: 6px; right: 6px; bottom: 0; height: 2px; background: #eeeeee; }
+.ovp-seg i.on:hover { color: #eeeeee; background: transparent; }
 /* v12.51: 卡⑨ 那处不需要 6px 左偏置(弹层里才要给卡名留位), 在卡内归零。 */
 .trap-eq .ovp-seg { margin-left: 0; }
 /* v12.51: 换算提示固定单行 —— 244px 卡宽下这句会被折成两截(差 2px 挤不进去),
