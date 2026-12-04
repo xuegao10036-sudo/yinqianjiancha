@@ -52,7 +52,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.48";
+var PF_BUILD = "12.49";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -3739,6 +3739,188 @@ function pfTrapSetStrokeColor(pi, fc, k) {
     pi.strokeColor = cc;
   }
 }
+
+// ============================================================
+// v12.49(雪糕): 描边对齐 —— 真机事实是 ExtendScript **没有** strokeAlignment 属性,
+//   StrokeAlignment 枚举也不存在(Adobe 官方脚本参考里没有这项, 社区多年结论一致)。
+//   v12.48 那句"给 t.strokeAlignment 赋枚举值"的写法一直在抛异常被 catch 吞掉, 描边实际仍是居中 ——
+//   所以"内描边"看上去没生效。唯一可走的路是 AI 原生 Action:
+//     动态拼一份 .aia 文本 -> app.loadAction -> app.doScript -> app.unloadAction
+//   内部命令 ai_plugin_setStroke, 最后一个枚举参数就是对齐(Inside / Center)。
+//   ⚠ 这个 Action 会**顺带**写宽度 / 端点 / 斜接 / 虚线, 所以执行完必须把宽度与叠印重写回来;
+//     颜色不在它的参数里, 不会被改。宽度参数直接给 1.0(单位不可靠), 事后统一改写成本次的值。
+//   ⚠ 只对闭合路径有意义 —— 开放路径 AI 自己就不支持内/外对齐, 这类对象只报不白改。
+// ============================================================
+function pfAlignAiaText(which) {
+  var isIn = (which === "inside");
+  var nmHex = isIn ? "496e73696465" : "43656e746572";   // "Inside" / "Center"(各 6 字节)
+  var nmVal = isIn ? 1 : 0;
+  var L = [
+    "/version 3",
+    "/name [ 4",
+    "\t74657374",
+    "]",
+    "/isOpen 1",
+    "/actionCount 1",
+    "/action-1 {",
+    "\t/name [ 9",
+    "\t\t5365745374726f6b65",
+    "\t]",
+    "\t/keyIndex 0",
+    "\t/colorIndex 0",
+    "\t/isOpen 0",
+    "\t/eventCount 1",
+    "\t/event-1 {",
+    "\t\t/useRulersIn1stQuadrant 0",
+    "\t\t/internalName (ai_plugin_setStroke)",
+    "\t\t/localizedName [ 10",
+    "\t\t\t536574205374726f6b65",
+    "\t\t]",
+    "\t\t/isOpen 0",
+    "\t\t/isOn 1",
+    "\t\t/hasDialog 0",
+    "\t\t/parameterCount 7",
+    "\t\t/parameter-1 {",
+    "\t\t\t/key 2003072104",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (unit real)",
+    "\t\t\t/value 1.0",
+    "\t\t\t/unit 592476268",
+    "\t\t}",
+    "\t\t/parameter-2 {",
+    "\t\t\t/key 1667330094",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (enumerated)",
+    "\t\t\t/name [ 8",
+    "\t\t\t\t4275747420436170",
+    "\t\t\t]",
+    "\t\t\t/value 0",
+    "\t\t}",
+    "\t\t/parameter-3 {",
+    "\t\t\t/key 1836344690",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (real)",
+    "\t\t\t/value 4.0",
+    "\t\t}",
+    "\t\t/parameter-4 {",
+    "\t\t\t/key 1785686382",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (enumerated)",
+    "\t\t\t/name [ 10",
+    "\t\t\t\t4d69746572204a6f696e",
+    "\t\t\t]",
+    "\t\t\t/value 0",
+    "\t\t}",
+    "\t\t/parameter-5 {",
+    "\t\t\t/key 1684825454",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (integer)",
+    "\t\t\t/value 0",
+    "\t\t}",
+    "\t\t/parameter-6 {",
+    "\t\t\t/key 1684104298",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (boolean)",
+    "\t\t\t/value 0",
+    "\t\t}",
+    "\t\t/parameter-7 {",
+    "\t\t\t/key 1634494318",
+    "\t\t\t/showInPalette -1",
+    "\t\t\t/type (enumerated)",
+    "\t\t\t/name [ 6",
+    "\t\t\t\t" + nmHex,
+    "\t\t\t]",
+    "\t\t\t/value " + nmVal,
+    "\t\t}",
+    "\t}",
+    "}"
+  ];
+  return L.join("\n");
+}
+
+// 描边外扩量(可见边界比几何边界多出多少) —— 判"内描边到底有没有真的写进去"
+//   居中: 外扩 ≈ 描边宽; 内描边: 外扩 ≈ 0。读不到就返回 null(不硬判)
+function pfStrokeGrown(it) {
+  try {
+    var g = it.geometricBounds, v = it.visibleBounds;
+    if (!g || !v) return null;
+    if (g.length < 4 || v.length < 4) return null;
+    var d = Math.max(g[0] - v[0], g[1] - v[1], v[2] - g[2], v[3] - g[3]);
+    return (isFinite(d) ? d : null);
+  } catch (e) { return null; }
+}
+
+// 执行后把描边宽 / 叠印写回 —— 复合路径自身写不进(v12.13 的老坑), 要落到子路径
+function pfTrapRewriteStroke(t, wPt) {
+  try { t.strokeWidth = wPt; t.strokeOverprint = true; return true; } catch (e1) {}
+  var subs = null; try { subs = t.pathItems; } catch (e2) { subs = null; }
+  var n = 0; try { n = subs ? subs.length : 0; } catch (e3) { n = 0; }
+  var any = false, i;
+  for (i = 0; i < n; i++) {
+    try { subs[i].strokeWidth = wPt; subs[i].strokeOverprint = true; any = true; } catch (e4) {}
+  }
+  return any;
+}
+
+// 批量设对齐: 一次 Action 处理整批(逐个选中 → doScript → 还原原选择 → 逐个核验)
+//   list: 顶层图元数组(复合路径要给复合路径本身, 不能给子路径 —— 子路径选不中)
+//   返回 { tried, ok, bad, unv, why }
+function pfTrapAlignBatch(list, wPt, which) {
+  var out = { tried: 0, ok: 0, bad: 0, unv: 0, why: "" };
+  if (!list || list.length === 0) return out;
+  var doc = null; try { doc = app.activeDocument; } catch (eD) { doc = null; }
+  if (!doc) { out.bad = list.length; out.why = "no-doc"; return out; }
+  var prev = null; try { prev = doc.selection; } catch (eP) { prev = null; }
+  var picked = [], vb0 = [], i;
+  try { doc.selection = null; } catch (eC) {}
+  for (i = 0; i < list.length; i++) {
+    var it = list[i], selOk = false;
+    try { it.selected = true; selOk = true; } catch (eS) { selOk = false; }
+    if (!selOk) continue;                       // 锁层/隐藏选不上 —— 自己会报上去
+    picked.push(it);
+    vb0.push(pfStrokeGrown(it));                // 基线: 此刻还是居中态
+  }
+  out.tried = picked.length;
+  out.bad += (list.length - picked.length);     // 选不上的(锁层/隐藏)也算没做成
+  if (picked.length === 0) {
+    out.bad = list.length; out.why = "noselect";
+    try { doc.selection = prev; } catch (eB) {}
+    return out;
+  }
+  var ran = false, f = null;
+  try {
+    f = new File(Folder.temp + "/pfTrapAlign.aia");
+    f.encoding = "UTF-8";
+    if (f.open("w")) { f.write(pfAlignAiaText(which)); f.close(); app.loadAction(f); ran = true; }
+  } catch (eL) { ran = false; }
+  if (ran) {
+    try { app.doScript("SetStroke", "test", false); } catch (eR) { ran = false; }
+  }
+  try { app.unloadAction("test", ""); } catch (eU) {}
+  try { if (f) f.remove(); } catch (eF) {}
+  if (!ran) {
+    out.bad = list.length; out.why = "action";
+    try { doc.selection = prev; } catch (eB2) {}
+    return out;
+  }
+  // Action 顺带改了宽度 / 叠印 —— 按本次的值重写回去(颜色它不碰)
+  var tol = Math.max(0.06, wPt * 0.2);
+  for (i = 0; i < picked.length; i++) {
+    var t = picked[i], wrote = false;
+    wrote = pfTrapRewriteStroke(t, wPt);          // 复合路径会落到子路径
+    // 核验: 当前外扩量 —— 内描边应 ≈ 0, 居中应 ≈ 宽
+    var d = pfStrokeGrown(t);
+    if (!wrote) { out.bad++; continue; }
+    if (d === null) { out.unv++; continue; }        // 读不到边界 ⇒ 不硬判, 单独计数
+    if (which === "inside") {
+      if (d <= tol) out.ok++; else out.bad++;
+    } else {
+      if (Math.abs(d - wPt) <= wPt * 0.6) out.ok++; else out.bad++;
+    }
+  }
+  try { doc.selection = prev; } catch (eB3) {}
+  return out;
+}
 // v11.95(雪糕): **只要有描边就一律不动** —— 不看颜色、不看宽度、不看叠印。
 // v12.48(雪糕): 多一个 align 参数("center" 缺省 / "inside") —— 只决定**新建**这条描边的
 //   对齐方式: inside 时整条墨带压在本对象内侧, 外侧一点不外扩(顺带: 那一处的陷印也就不存在了,
@@ -3755,13 +3937,10 @@ function pfTrapStrokeApply(pi, wPt, fc, k, align) {
   //   免得将来新增调用点时漏掉、又把条码/黑字糊粗。r="k100" 调用方不做任何计数即静默。
   if (k === "cmyk" && pfIsK100Raw(fc)) { out.r = "k100"; out.k = "cmyk"; return out; }
   out.k = k;
-  // v12.48: 对齐方式。StrokeAlignment 枚举只在新一点的 AI 里有; 取不到就退回居中,
-  //   并且**不当成功**去写(否则用户以为切了内描边、实际还是居中)。
-  var ALIGN_V = null;
-  try { ALIGN_V = (align === "inside") ? StrokeAlignment.INSIDE : StrokeAlignment.CENTERED; }
-  catch (eAL) { ALIGN_V = null; }
-  var wantInside = (ALIGN_V !== null && align === "inside");
-  out.align = wantInside ? "inside" : "center";
+  // v12.49: 对齐**不能**在这里写 —— ExtendScript 没有 strokeAlignment 属性(v12.48 那句一直抛异常
+  //   被吞, 看上去"切了内描边"其实还是居中)。这里只记意图, 真正落对齐由 pfSpotTrap 收尾时
+  //   统一跑一次 Action(pfTrapAlignBatch); 写失败会如实计进 failed, 不再"写完就报成功"。
+  out.align = (align === "inside") ? "inside" : "center";
   var stt = pfStrokeState(pi, fc);
   if (stt >= 1) { out.r = "kept"; return out; }   // 已有描边 ⇒ 原样保留, 一个属性都不碰
   // stt === 0: 本来没有描边 ⇒ 新建同色描边 + 叠印
@@ -3785,20 +3964,11 @@ function pfTrapStrokeApply(pi, wPt, fc, k, align) {
       t.strokeWidth = wPt;
       pfTrapSetStrokeColor(t, fc, k);
       t.strokeOverprint = true;
-      if (ALIGN_V !== null) { try { t.strokeAlignment = ALIGN_V; } catch (eA5) {} }
     } catch (e5) { threw = true; }
     if (threw) { bad++; continue; }
     // 核验: 1=写成同族描边 / -1=该类型读不回来(只能信写入) / 其余(0, 2)=没写进去
     var v = -1;
     try { v = pfStrokeStateOf(t, fc); } catch (e6) { v = -1; }
-    // v12.48: 对齐也核 —— 只在**读得回串**时才判(ExtendScript 枚举的 toString 各家不同,
-    //   认不出就信写入, 别把"读不到"错报成"没写进去")
-    if (ALIGN_V !== null) {
-      try {
-        var als = String(t.strokeAlignment);
-        if (/INSIDE|CENTERED/.test(als) && (wantInside ? !/INSIDE/.test(als) : !/CENTERED/.test(als))) bad++;
-      } catch (eA7) {}
-    }
     if (v === 1 || v === -1) anyOk = true; else bad++;
   }
   out.r = (bad === 0 && anyOk) ? "acted" : "failed";
@@ -3822,6 +3992,8 @@ function pfSpotTrap(strokeMM, align) {
     var al = (align === "inside") ? "inside" : "center";   // v12.48
 
     var actedSpot = 0, actedCmyk = 0, already = 0, locked = 0, failed = 0;
+    // v12.49: 需要设内描边的顶层对象 —— 加完描边后统一跑一次 Action(见 pfTrapAlignBatch)
+    var alignQ = [];
     var whiteSkip = 0, otherSkip = 0, cmykFar = 0, textSkipped = 0, spotIdle = 0, strokeKept = 0;
 
     // 参照池: **全文档**专色 + 四色 —— 判定相邻要看真实邻居, 不能只看选中范围。
@@ -3897,7 +4069,11 @@ function pfSpotTrap(strokeMM, align) {
       //   免得两条入口的取色 / 幂等 / 保护规则各写一遍然后走散。
       var rr = pfTrapStrokeApply(pi, wPt, fc, k, al);
       if (rr.r === "kept") strokeKept++;
-      else if (rr.r === "acted") { if (k === "spot") actedSpot++; else actedCmyk++; }
+      else if (rr.r === "acted") {
+        if (k === "spot") actedSpot++; else actedCmyk++;
+        // v12.49: 内描边排进队列 —— 复合路径要给路径本身(子路径选不中)
+        if (al === "inside") alignQ.push(pi);
+      }
       else if (rr.r === "already") already++;
       else if (rr.r === "failed") failed++;
     }
@@ -3909,19 +4085,31 @@ function pfSpotTrap(strokeMM, align) {
     var rn = roots.length;
     for (var s = 0; s < rn; s++) pfSpotWalk(roots[s], onNode);
 
+    // v12.49: 内描边收尾 —— 加完描边再跑一次 AI 原生 Action 把对齐改成 Inside, 然后核验。
+    //   没成功的一律计进 failed, 不再"写完就报成功"(v12.48 就栽在这)。
+    var ar = { tried: 0, ok: 0, bad: 0, unv: 0, why: "" };
+    if (al === "inside" && alignQ.length > 0) {
+      ar = pfTrapAlignBatch(alignQ, wPt, "inside");
+      failed += ar.bad;
+    }
+
     res.ok = true;
     res.acted = actedSpot + actedCmyk; res.spot = actedSpot; res.cmyk = actedCmyk;
     res.already = already; res.locked = locked; res.failed = failed;
     res.white = whiteSkip; res.cmykFar = cmykFar; res.other = otherSkip;
     res.spotIdle = spotIdle; res.strokeKept = strokeKept;
     res.textSkipped = textSkipped; res.useSel = useSel; res.width = pfRound(swMM); res.align = al;   // v12.48
+    res.alignOk = ar.ok; res.alignBad = ar.bad; res.alignUnv = ar.unv;                              // v12.49
     res.pending = roots.length; res.fromPending = fromPending;
     var head = (res.acted > 0)
       ? "已加描边叠印：专色 " + actedSpot + " 个" +
         (actedCmyk > 0 ? "、相邻四色 " + actedCmyk + " 个" : "") +
-        "（描边宽 " + pfRound(swMM) + " mm）"
+        "（描边宽 " + pfRound(swMM) + " mm" + (al === "inside" ? "，内描边" : "") + "）"
     : "未新增描边";
     res.message = head +
+      (ar.ok > 0 ? "，内描边已生效 " + ar.ok + " 个" : "") +
+      (ar.bad > 0 ? "，内描边没写成 " + ar.bad + " 个（仍是居中描边）" : "") +
+      (ar.unv > 0 ? "，内描边未能核验 " + ar.unv + " 个" : "") +
       (already > 0 ? "，已是目标状态 " + already + " 个" : "") +
       (strokeKept > 0 ? "，已有描边 " + strokeKept + " 个（粗细/颜色/叠印一律不改动）" : "") +
       (spotIdle > 0 ? "，只贴白/空白的专色 " + spotIdle + " 个未处理" : "") +
@@ -3930,7 +4118,7 @@ function pfSpotTrap(strokeMM, align) {
       (otherSkip > 0 ? "，渐变/图案/无填充等 " + otherSkip + " 个未处理" : "") +
       (locked > 0 ? "，" + locked + " 个锁定/隐藏未动" : "") +
       (textSkipped > 0 ? "，文字 " + textSkipped + " 处跳过" : "") +
-      (failed > 0 ? "，失败 " + failed + " 个" : "") + "。";
+      (failed > 0 && !(ar.bad > 0) ? "，失败 " + failed + " 个" : "") + "。";
   } catch (err) {
     res.ok = false;
     res.error = "专色描边处理失败: " + String(err);
