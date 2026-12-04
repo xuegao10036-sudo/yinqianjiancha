@@ -828,19 +828,19 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v10.33: 加 :not(.ovp-seg)  —— 原选择器把叠印行的 .ovp-seg(也是直接子 span)
    一并命中; 那三个属性对 inline-flex 无效, 当前无视觉副作用, 但语义不精确, 收窄后意图明确。 */
 .set-ck > span:not(.ovp-seg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* v12.54(雪糕: "圆角矩形底色对比太弱了, 选中未选中的颜色参考这个"): 三层拉开 ——
-   参考图实测三级灰 38 / 55 / 71(页底 / 轨道 / 选中块), 级差 +17 / +16;
-   本面板页底是 #1b1b1b(27), 按同样的级差推: 轨道 27+17=44 → #2c2c2e, 选中块 44+16=60 → #3c3c3c。
-   v12.53 当时轨道 #1f1f21(31) / 选中 #2c2c2e(44) 只差 13 级、压得太闷, 这就是"对比太弱"的原因。
-   ⚠ #3c3c3c 是本面板新增的第 5 个近黑档, 专给"控件内选中块"; 不与 #3f3f3f(已删)混用。
-   ⚠ 容器 padding 2px + 块高 16px = 总高 20px(与 v10.25~v10.27 压出来的竖向尺寸一致, 卡头不动)。 */
-.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 2px; background: #2c2c2e; border: 0; border-radius: 6px; flex-shrink: 0; vertical-align: middle; }
-.ovp-seg i { display: inline-flex; align-items: center; justify-content: center; height: 16px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #b6b6b6; background: transparent; border-radius: 6px; cursor: pointer; }
-.ovp-seg i:hover { color: #eeeeee; }
-/* 选中: 圆角矩形铺底 #3c3c3c + 文字 #eeeeee(参考图里选中文字是纯白, 这里用本面板最亮的白灰保持同族)。
-   块自身带 6px 圆角, 首尾格靠容器 padding 2px 与圆角自然咬合。 */
-.ovp-seg i.on { color: #eeeeee; background: #3c3c3c; cursor: default; }
-.ovp-seg i.on:hover { color: #eeeeee; background: #3c3c3c; }
+/* v12.55(雪糕: "算了还是都改成 12.51 那种感觉吧, 12.51 底部选中的白色可以稍微灰一点就行"):
+   回退到 v12.51 的形态 —— 1px #4a4a4a 描边的小方框 + 块间竖分隔线 + **选中整格铺底**,
+   只把选中格的底色从纯白 #fff 改成 #eeeeee(本面板最亮的白灰, 不再刺眼), 文字仍压深色 #111。
+   v12.52(下划线) / v12.53(#1f1f21 底 + #2c2c2e 块) / v12.54(提亮到 #2c2c2e + #3c3c3c) 三版全部作废。
+   ⚠ 块高 20px + 上下各 1px 描边 = 总高 22px, 与 v10.25~v10.27 的竖向口径兼容, 卡头不动。
+   ⚠ #3c3c3c 这个第 5 档随本轮一起退役(README 配色表已收回), 全站回到四档近黑。 */
+.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 0; background: #1f1f21; border: 1px solid #4a4a4a; border-radius: 6px; overflow: hidden; flex-shrink: 0; vertical-align: middle; }
+.ovp-seg i { display: inline-flex; align-items: center; justify-content: center; height: 20px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #9c9c9c; background: transparent; border-radius: 0; cursor: pointer; }
+.ovp-seg i + i { border-left: 1px solid #4a4a4a; }
+.ovp-seg i:hover { color: #d6d6d6; }
+/* 选中: 整格铺 #eeeeee(比纯白灰一档) + 文字 #111。⚠ :hover 必须同色, 否则停在已选项上会闪。 */
+.ovp-seg i.on { color: #111; background: #eeeeee; cursor: default; }
+.ovp-seg i.on:hover { background: #eeeeee; }
 /* v12.51: 卡⑨ 那处不需要 6px 左偏置(弹层里才要给卡名留位), 在卡内归零。 */
 .trap-eq .ovp-seg { margin-left: 0; }
 /* v12.51: 换算提示固定单行; v12.53: 面板被拖到很窄时允许省略号收尾(不许折行, 也不许把行顶出卡外)。 */
