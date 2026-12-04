@@ -371,7 +371,7 @@ label.chk input[type="checkbox"] {
   color: #d6d6d6; font-size: 12px; /* v10.3: 13 -> 12px, 并入面板主档 */
 }
 .set-row:hover { background: #1f1f21; }
-.set-ck { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; user-select: none; flex: 1 1 auto; min-width: 0; }
+.set-ck { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; flex: 1 1 auto; min-width: 0; }
 .set-row input[type="checkbox"] { width: 15px; height: 15px; accent-color: #1a73e8; cursor: pointer; flex: none; } /* v10.11 后补: 红→蓝统一 */
 /* v10.1: ↑↓ 按钮换成拖动抓手 —— 抓手按住不放, 上下移动光标即可实时换位。
    ⚠ 拖动中给整行加底色, 让"正在拖哪一行"一眼可见; 抓手自己 cursor: grab。 */
@@ -455,28 +455,15 @@ label.chk input[type="checkbox"] {
   margin: 6px 0 2px; font-size: 12px; color: #d6d6d6;
 }
 .trap-lb { flex: none; }
-/* v11.87: 56px 而不是 66 —— 66 + 提示文案会把这一行顶成两行(卡片内容宽只有 240px)。 */
-.trap-in { width: 56px; flex: none; text-align: left; }
-/* v12.48: 第二行 = 对齐分段 + 换算提示(内描边时"外扩 = 宽 ÷ 2"这句是错的) */
+/* v12.51(雪糕: "方案 4 先只统一视觉"): 数字框统一 60×26 —— 卡内不再单开 56px 一套,
+   与弹层 .th-in 同宽同高(左边界对齐、看着是一家)。 */
+.trap-in { width: 60px; flex: none; text-align: left; }
+/* v12.51: 卡⑨ 的对齐直接用全站同一个分段控件(.ovp-seg) —— 原来另开的那套分段类已删,
+   两种形态(胶囊 vs 方框)并存的日子结束。 */
 .trap-eq {
-  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  display: flex; align-items: center; gap: 6px; flex-wrap: nowrap;
   color: #9c9c9c; font-size: 12px; margin: 0 0 2px;
 }
-/* v12.50(雪糕): 卡⑨ 的「居中 / 内描边」分段 —— 描边小框 + 选中格白底深字,
-   外形照 AI 描边面板那块(图1), 但用两字代替 L 形图标(240px 面板里图标糊成一团)。
-   ⚠ 原生 select 已删 —— CEP 里它会弹系统菜单。 */
-.trap-seg {
-  display: inline-flex; align-items: center; flex: none;
-  padding: 0; background: #1f1f21; border: 1px solid #4a4a4a; border-radius: 6px;
-}
-.trap-seg i {
-  height: 22px; display: inline-flex; align-items: center; justify-content: center;
-  padding: 0 6px; color: #9c9c9c; cursor: pointer; font-style: normal; font-size: 12px;
-}
-.trap-seg i + i { border-left: 1px solid #4a4a4a; }
-.trap-seg i:hover { color: #d6d6d6; }
-.trap-seg i.on { color: #111; background: #fff; cursor: default; }
-.trap-seg i.on:hover { background: #fff; }
 /* v11.1: 同 .set-sub, 补左右 10px —— 与 .th-row / .set-row 的左右内边距对齐 */
 /* v12.15: 设置弹层里那句「改动后点「确认」保存，点「关闭」放弃」已删, 本类当时已无使用者。
    v12.46(雪糕: "CSS 死类清理"): 规则整条删除 —— 对齐基准改由 .set-row / .th-row 的
@@ -840,8 +827,13 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v10.33: 加 :not(.ovp-seg)  —— 原选择器把叠印行的 .ovp-seg(也是直接子 span)
    一并命中; 那三个属性对 inline-flex 无效, 当前无视觉副作用, 但语义不精确, 收窄后意图明确。 */
 .set-ck > span:not(.ovp-seg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ovp-seg { display: inline-flex; margin-left: 6px; padding: 0; background: #1f1f21; border: 1px solid #4a4a4a; border-radius: 999px; flex-shrink: 0; vertical-align: middle; }
-.ovp-seg i { font-style: normal; font-size: 12px; line-height: 1; padding: 4px 14px; color: #9c9c9c; background: transparent; border-radius: 999px; cursor: pointer; }
+/* v12.51(雪糕: "方案 4 先只统一视觉, 不动结构"): 全站只留**一种**分段控件。
+   原来 弹层叠印/卡⑩ 灵敏度 用胶囊(999 + 块 4px 14px), 卡⑨ 用方框(6 + 块 0 6px),
+   同一类控件两种形态。现在统一到方框: 容器圆角 6、块 padding 4px 6px、块间一条分隔线。
+   ⚠ 选中态仍是白底黑字(v10.47 定的), 一行一条不许拆。 */
+.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 0; background: #1f1f21; border: 1px solid #4a4a4a; border-radius: 6px; overflow: hidden; flex-shrink: 0; vertical-align: middle; }
+.ovp-seg i { display: inline-flex; align-items: center; justify-content: center; height: 20px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #9c9c9c; background: transparent; border-radius: 0; cursor: pointer; }
+.ovp-seg i + i { border-left: 1px solid #4a4a4a; }
 .ovp-seg i:hover { color: #d6d6d6; }
 /* v10.31: 选中块与「开始检查」同蓝(#0e639c), hover 同 #1177bb —— 原来是 #4a6da7 */
 /* v10.47(雪糕定): 选中态由「蓝底白字」(#0e639c/#fff, 与顶栏「开始检查」同色, 在弹层里抢眼)
@@ -849,6 +841,11 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    ⚠ :hover 必须跟着改成 #fff —— 否则鼠标停在已选项上会闪回蓝底。 */
 .ovp-seg i.on { color: #111; background: #fff; cursor: default; }
 .ovp-seg i.on:hover { background: #fff; }
+/* v12.51: 卡⑨ 那处不需要 6px 左偏置(弹层里才要给卡名留位), 在卡内归零。 */
+.trap-eq .ovp-seg { margin-left: 0; }
+/* v12.51: 换算提示固定单行 —— 244px 卡宽下这句会被折成两截(差 2px 挤不进去),
+   行内距由 8 收到 6 之后刚好装下, 再加 nowrap 兜住。 */
+.trap-eq-h { white-space: nowrap; flex: none; }
 
 /* 分级版四分类行(单黑/专色/需处理), 行距略收 */
 /* v11.1: line-height 1.85 -> 22px。1.85 是全站唯一的**相对**行距(12px 字号 ⇒ 22.2px 行盒),

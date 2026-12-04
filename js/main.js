@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261204-02";
+  var JS_BUILD = "20261204-03";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.50";
+  var JSX_BUILD = "12.51";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1506,7 +1506,7 @@
     }
     // v12.48: 卡⑨ 描边对齐 —— 与描边宽同一套: 只落盘 + 就地改那行换算提示, 不重扫。
     //   ⚠ 已加过描边的对象不受影响(jsx 侧 kept), 所以卡片上不提示"需要重跑"。
-    // v12.50: 下拉换成 .trap-seg 图标分段 —— 点一下换 .on, 不再有系统菜单。
+    // v12.50/v12.51: 下拉换成两格分段 —— 点一下换 .on, 不再有系统菜单。
     var taSeg = $("segTrapAlign");
     if (taSeg) {
       taSeg.onclick = function (ev) {
@@ -2466,19 +2466,17 @@
             trapWidth() + '">' +
             '<span class="th-unit">mm</span>' +
           '</div>';
-          // v12.50(雪糕): 对齐改成**分段**(图1 那种), 不再用原生 select ——
-          //   select 在 CEP 里弹出的是系统菜单(图2 那块蓝底), 又丑又挡住上下两行。
-          //   ⚠ 试过图标版(AI 描边面板那种 L 形): 14~18px 下两档几乎分不清(四版对比都被糊成小块),
-          //     所以这里用两格文字 + 白底深字选中态, 外形沿用图1 的描边小框。
+          // v12.51: 分段用全站同一个 .ovp-seg(方框 + 块间分隔线), 不再另开一套分段类 ——
+          //   弹层叠印/卡⑩ 灵敏度/卡⑨ 对齐现在是同一种控件、同一套配色。
           tHtml += '<div class="trap-eq">' +
             '<label class="trap-lb">对齐描边</label>' +
-            '<span class="trap-seg" id="segTrapAlign" role="group">' +
+            '<span class="ovp-seg" id="segTrapAlign" role="group">' +
               '<i data-v="center" class="' + (trapAlign() === "center" ? "on" : "") +
                 '" title="居中：墨带骑在路径上，两侧各外扩宽的一半">居中</i>' +
               '<i data-v="inside" class="' + (trapAlign() === "inside" ? "on" : "") +
                 '" title="内描边：墨带整圈压在内侧，外侧不外扩(这一处的陷印不成立)">内描边</i>' +
             '</span>' +
-            '<span id="trapEq">' + esc(trapEqText()) + '</span>' +
+            '<span id="trapEq" class="trap-eq-h">' + esc(trapEqText()) + '</span>' +
           '</div>';
           // 文案: v11.103 起叫「一键加描边叠印」—— 12 字的老名字也放得下, 但既然只剩一颗,
           //   用雪糕自己叫的名字更顺口; title 里保留"自动选中"的完整说明。
