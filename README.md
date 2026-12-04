@@ -1,6 +1,6 @@
 # 印前检查-雪糕
 
-当前版本 **v12.59** · [更新日志](更新日志.txt) · [MIT](LICENSE)
+当前版本 **v12.60** · [更新日志](更新日志.txt) · [MIT](LICENSE)
 
 Illustrator 里的印前自检面板：九张检查卡 + 一张处理前对照卡，从 `窗口 → 扩展功能 → 印前检查-雪糕` 打开。扫描与一键操作全在 Illustrator 内部完成，不依赖外部运行时。
 
@@ -185,6 +185,8 @@ Illustrator 里的印前自检面板：九张检查卡 + 一张处理前对照�
 跨桥返回只有一种格式：`pfReturn` 直接吐 `pfStringify` 的**纯 ASCII JSON**（非 ASCII 一律转 `\uXXXX`），不再走 UTF-8 + Base64。前端 `parseResult` 三路兼容（URL 编码 / Base64 / 裸 JSON），改回任何一路都不会炸，但别再加编解码层。
 
 链接图像素缓存 `PF_PX_CACHE` 是**路径为键的哈希**（`PF_PX_N` 计条数），配合轮内 stat 记忆 `PF_PX_ST`（`runPreflight` 开头 `pfPxStatReset()` 清空）：一轮里同一路径只 stat 一次，但每轮都会重新校验文件指纹，换图后仍能发现。
+
+清理卡的候选来自**主遍历顺带采集**的清单（`PF_TX_INV`：paths / cps / texts）：`visitItem` 每见一个对象按 typename 记个引用，隐藏图层 / 隐藏组 / 隐藏对象在剪枝点用 `pfTxInvLayer` / `pfTxInvDeep` 补记，所以清单等于原来那趟 `pfJunkEach` 会枚举到的全集。**符号定义源里的对象不进清单**（`inv.sym` 抑制），对照层不进（`pfIsAuxLayer`），任何一处读不到就 `ok=false` 自动退回自己走树。删除（`pfCleanup`）永远自己走 —— 那是点击时的独立调用。改这里必须跑 bt181（清单 ≡ 全树扫描，逐名比对）。
 
 专色陷印的相邻判定走**空间网格**（`pfNearIndexBuild` / `pfNearIndexCandidates`，72pt 格、单对象最多 64 格）：索引只在**函数作用域**建一次（卡⑨统计 / 选中 / 执行三处，共 6 个），`pfNearPeer` 的第 6 参 `index` 是可选的，不传就退回完整扫描。超大对象进 `overflow` 每次参与、查询盒过大或坐标非有限就退回全量 —— 宁可慢不可漏判。改这里必须跑 `tests/trap-grid.js`（随机 bbox 与全量扫描逐条比对）。
 

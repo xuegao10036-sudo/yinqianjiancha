@@ -60,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.59";
+var PF_BUILD = "12.60";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -712,6 +712,72 @@ function pfDocKey() {
 //   色板/清理占用。⚠ 新卡一律**往后排**, 绝不插进 c8 之前(否则阈值串被顶位、全卡判定错线)。
 function pfCkOn(v) { return !(v === 0 || v === false || v === "0"); }
 
+// ============================================================
+// v12.60: 清理候选清单「顺带采集」—— 把清理那趟全树遍历并进主遍历
+// ------------------------------------------------------------
+// 背景: 单次检查原来要走多趟全树 —— 色板(pfUsedColorKeys) / 清理(pfJunkEach) /
+//   专色(pfTrapCollect) / 对照(pfSnapScan) 各一遍, 再加 walkLayer 主遍历。
+//   雪糕的大稿实测里清理独占 18.7s —— 那一整段其实是"第二趟全树", 读的还是同一批
+//   typename / filled / stroked / pathPoints。
+// 做法: 主遍历的 visitItem 每见到一个对象就**按 typename 记个引用**(零额外属性读),
+//   攒成 paths / cps / texts 三张清单; 主遍历剪掉的隐藏子树(隐藏图层、隐藏组、隐藏对象)
+//   在这里显式补记 ⇒ 清单 = pfJunkEach 那趟本来会枚举到的**全集**。
+//   之后 pfCleanupScan 直接在这三张清单上跑原判定, 不再自己走树。
+// ⚠ 口径三条铁律(破了就是「报 N 删 M」):
+//   ① 符号定义源里的对象**不进清单** —— pfJunkEach 本就不下钻 SymbolItem(符号源里的
+//      对象不是文档里实际渲染的那一份)。用 inv.sym 计数在符号下钻期间抑制。
+//   ② 对照层整支不进 —— 与 pfJunkEach 里 pfIsAuxLayer 跳过一致。
+//   ③ 清单只要有一处读不到 / 深度超限 ⇒ ok=false ⇒ pfCleanupScan 退回自己走树。
+//   清单只服务**本轮**统计; 删除(pfCleanup)仍自己走一遍 —— 那是用户点击时的独立调用,
+//   中间可能已经改过文档, 绝不能用上一轮的快照。
+// ============================================================
+var PF_TX_INV = null;
+var PF_TX_CAP = 200000;   // 清单上限保护(正常包装稿 3000~20000 条)
+function pfTxInvStart() {
+  PF_TX_INV = { paths: [], cps: [], texts: [], ok: false, cut: false, sym: 0 };
+}
+function pfTxInvAdd(tn, it) {
+  var inv = PF_TX_INV;
+  if (!inv || inv.sym > 0) return;
+  var arr = null;
+  if (tn === "PathItem") arr = inv.paths;
+  else if (tn === "CompoundPathItem") arr = inv.cps;
+  else if (tn === "TextFrame") arr = inv.texts;
+  if (!arr) return;
+  if (arr.length >= PF_TX_CAP) { inv.cut = true; return; }
+  arr.push(it);
+}
+// 隐藏子树补记: 容器内**所有**对象(组要下钻; 不判可见性 —— 整支本来就藏着)
+//   must=true : 调用方确定这是个**必须**枚举的容器(隐藏组/隐藏图层) ⇒ 读不出子项就置 cut
+//   must=false: 只是顺带试一下(比如隐藏的栅格/网格对象根本没有 pageItems) ⇒ 读不到就跳过
+function pfTxInvDeep(container, depth, must) {
+  var inv = PF_TX_INV;
+  if (!inv) return;
+  if (depth > PF_MAX_DEPTH) { if (must) inv.cut = true; return; }
+  var items = null, lim = 0;
+  try { items = container.pageItems; } catch (e1) { if (must) inv.cut = true; return; }
+  if (!items) return;                       // 不是容器(栅格/网格/文字) ⇒ 没有可下钻的对象
+  try { lim = items.length; } catch (e1b) { if (must) inv.cut = true; return; }
+  for (var i = 0; i < lim; i++) {
+    var it = items[i], tn = "";
+    try { tn = it.typename; } catch (e2) { if (must) inv.cut = true; continue; }
+    if (tn === "GroupItem") { pfTxInvDeep(it, depth + 1, true); continue; }   // 组本身不是清理候选
+    pfTxInvAdd(tn, it);
+  }
+}
+// 隐藏图层整支补记(含其下所有子图层; 对照层跳过)
+function pfTxInvLayer(ly, depth) {
+  var inv = PF_TX_INV;
+  if (!inv) return;
+  if (depth > PF_MAX_DEPTH) { inv.cut = true; return; }
+  try { if (pfIsAuxLayer(ly)) return; } catch (eA) {}
+  pfTxInvDeep(ly, 0, true);
+  try {
+    var subs = ly.layers, lim = subs.length;
+    for (var i = 0; i < lim; i++) pfTxInvLayer(subs[i], depth + 1);
+  } catch (eL) { inv.cut = true; }
+}
+
 function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
   var res = { ok: false };
   // v11.100: 分段计时 —— 只有先量准, 才知道"卡好几分钟"卡在哪一段。
@@ -757,6 +823,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     //   见 pfPxStatMem: 一轮里同一路径只 stat 一次, 但下一轮必须重新 stat,
     //   否则用户把链接图换成高清版后永远发现不了。
     pfPxStatReset();
+    // v12.60: 清理候选清单复位(上一轮的清单绝不能漏到这里), 卡⑨开则本轮开始收集
+    PF_TX_INV = null;
+    if (CK.tx) pfTxInvStart();
     // v11.82 起本打算"按轮清空"光栅图缓存, 理由是一张链接图可能在外部被换成高清版(路径不变),
     //   不清就会一直读到旧像素 ⇒ 分辨率偏低一直误报。但那个做法把代价压在了每次检查上:
     //   每轮都要把每张链接图**重新 open + 读 4KB**, 图挂网络盘时几十张就能拖出十几秒。
@@ -896,10 +965,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
 
     // ---------- 2a2. 清理(游离点 / 未上色 / 空文本) ----------
     //   ⚠ 扫描与删除共用 pfJunkEach 同一套判定, 避免"报 N 删 M"。
-    if (CK.tx) {
-      res.cleanup = pfCleanupScan(doc, PF_LOC_SCAN ? PF_LOC_SCAN.c9 : null);
-    }
-    mark("清理");
+    //   v12.60: 扫描**挪到主遍历之后**(见 mark("遍历") 之后那段) —— 候选清单由
+    //     visitItem 顺带收好, 这里那趟全树遍历整段省掉; mark("清理") 也随之移后,
+    //     它现在量的是"在清单上跑判定"的时间, 不再是"第二趟全树"。
 
     // ---------- 2a3. 专色描边(手工陷印) ----------
     if (CK.st) {
@@ -1316,6 +1384,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       //   (walkLayer 的 eLv/eLs/eLi、组的 eGk)一并置 sawHidden=true 同口径。
       //   漏置的后果: CK.ft 开时整段隐藏文字补扫被跳过, 而隐藏文字扫描本不依赖树遍历成功。
       try { tn = it.typename; } catch (eT) { sawHidden = true; return; }
+      // v12.60: 清理候选清单 —— 零额外属性读(typename 本来就要读), 在一切 return 之前记上
+      if (PF_TX_INV) pfTxInvAdd(tn, it);
 
       // 组: 隐藏组整棵子树跳过;可见组继续下钻
       if (tn === "GroupItem") {
@@ -1329,6 +1399,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           }
           // v11.81: 组内对象收进隐藏池（只存引用，判据留给定位端）—— 见「扫描缓存」第 ① 条
           if (PF_LOC_SCAN) pfLocHidGather(it, 0);
+          // v12.60: 隐藏组整支也是清理候选的来源之一(主遍历在这里 return, 不会下钻)
+          if (PF_TX_INV) { try { pfTxInvDeep(it, 0, true); } catch (eTx2) { PF_TX_INV.cut = true; } }
           return;
         }
         // v8.6: 组级出血测量改为"只在子项读不出来时兜底" —— 原来无条件先测一次, 而组的
@@ -1391,6 +1463,9 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       // 隐藏对象统计(每类独立配额);隐藏内容不输出 → 跳过一切印刷相关检查
       if (selfHidden) {
         sawHidden = true;   // v8.1: 见到隐藏对象(可能是隐藏文本框) ⇒ 需保留隐藏文字扫描
+        // v12.60: 隐藏对象自己已由上面的 pfTxInvAdd 记过; 万一它是容器(符号/网格)再补一次
+        //   内部扫描 —— 符号定义源不计(见铁律①)。
+        if (PF_TX_INV && tn !== "SymbolItem") { try { pfTxInvDeep(it, 0, false); } catch (eTx3) {} }
         if (CK.hd) {        // v10.0: 卡②关 ⇒ 不计数(hidden 判定保留: 隐藏内容不参与一切印刷检查)
           if (underQuota(cat)) hidden.itemCount++;
           else hidden.truncated = true; // v5.6/B1: 超配额也必须挂截断标记,否则隐藏数被低估且界面无提示
@@ -1579,9 +1654,16 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             var symPrev = curSym;
             curSym = it;
             var __st = __pfNow();
+            // v12.60: 符号定义源里的对象**不算清理候选** —— pfJunkEach 从不下钻 SymbolItem,
+            //   这里用 sym 计数抑制清单采集(否则同一符号的实例会被多记一遍)。
+            if (PF_TX_INV) PF_TX_INV.sym++;
             try {
               for (var sk = 0; sk < skLim; sk++) visitItem(symKids[sk], depth + 1);
-            } catch (eSK) { curSym = symPrev; throw eSK; }
+            } catch (eSK) {
+              if (PF_TX_INV) PF_TX_INV.sym--;
+              curSym = symPrev; throw eSK;
+            }
+            if (PF_TX_INV) PF_TX_INV.sym--;
             __pfAdd("sym", __st);
             curSym = symPrev;
             symbols.scanned++;
@@ -1649,6 +1731,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       try { hLayer = (ly.visible === false); } catch (eLv) { sawHidden = true; return; }
       if (hLayer) {
         sawHidden = true;
+        // v12.60: 隐藏层的对象主遍历一个都不读, 但清理卡要算它们 ⇒ 只在本卡开时补记引用
+        if (PF_TX_INV) { try { pfTxInvLayer(ly, 0); } catch (eTx1) { PF_TX_INV.cut = true; } }
         // v10.0: 卡②关 ⇒ 不计 hidden(与旧 checkLayerVisible 的 CK.hd 门控一致)
         if (CK.hd) tallyHiddenLayer(ly);
         // ⚠ 旧 checkLayerVisible 是"逐层独立判" —— 隐藏层**下面**的子层照样会被访问,
@@ -1698,7 +1782,15 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       for (var liW = 0; liW < tLim; liW++) walkLayer(topLayers[liW], 0);
     } catch (eW) { sawHidden = true; }      // v8.1: 顶层图层读不到 ⇒ 同上
 
-    mark("遍历");   // 主扫描(字体/油墨/图片/出血都在这一趟里)
+    mark("遍历");   // 主扫描(字体/油墨/图片/出血/清理候选清单都在这一趟里)
+    // v12.60: 清单采集完成 —— 只要中途没发生读不到/深度超限, 就把它交给清理卡用
+    if (PF_TX_INV) PF_TX_INV.ok = !PF_TX_INV.cut;
+    // ---------- 2a2(迁移). 清理: 在清单上跑判定, 不再自己走树 ----------
+    if (CK.tx) {
+      res.cleanup = pfCleanupScan(doc, PF_LOC_SCAN ? PF_LOC_SCAN.c9 : null, PF_TX_INV);
+    }
+    mark("清理");
+    PF_TX_INV = null;   // 用完即弃 —— 绝不让本轮快照漏到下一次删除/下一轮检查
     // v12.58: 遍历内部的五个桶 + 结构开销(遍历总时长 - 五个桶)
     if (PF_TIMING) {
       var __walkMs = 0;
@@ -4219,7 +4311,9 @@ function pfIsBlankText(s) {
 
 // 遍历三类"可清理对象", 逐个回调 cb(kind, item)
 //   kind ∈ "stray" | "unpainted" | "emptyText"
-function pfJunkEach(doc, cb) {
+//   inv (v12.60, 可选): runPreflight 主遍历顺带采集的候选清单 { paths, cps, texts, ok }。
+//     ok=true 时**不再自己走树**, 直接用这三张清单跑同一套判定; 不传 / ok=false 就走全树。
+function pfJunkEach(doc, cb, inv) {
   var i, n;
   // ============================================================
   // v11.33(真机实测): 枚举从"文档级集合逐个索引"改成"一次树递归"。
@@ -4233,6 +4327,10 @@ function pfJunkEach(doc, cb) {
   //   ⚠ 两处深度上限 64 与项目其余递归同款, 防损坏文档无限嵌套。
   //   ⚠ 顺序仍是"路径 → 复合路径 → 文本", 与旧实现一致(pfCleanup 的倒序删除依赖它)。
   var paths = [], cps = [], texts = [];
+  // v12.60: 外部给了清单就直接用(清单由主遍历按 typename 顺带收集, 含隐藏子树),
+  //   这趟全树遍历整段省掉。清单不可信(ok=false)时一律退回自己走树。
+  var useInv = !!(inv && inv.ok);
+  if (useInv) { paths = inv.paths; cps = inv.cps; texts = inv.texts; }
   // v11.39: 含剪切路径子项的组名单 —— 遍历时一次性判定, 供 skipClip 线性查找。
   //   ⚠ 判定口径完全不变, 只是把"每次都算"换成"一次算好存起来"。
   var clipGroups = [];
@@ -4274,7 +4372,7 @@ function pfJunkEach(doc, cb) {
       try { var subs = ly.layers; if (subs && subs.length) junkWalkLayers(subs, depth + 1); } catch (eS) {}
     }
   }
-  try { junkWalkLayers(doc.layers, 0); } catch (eL0) {}
+  if (!useInv) { try { junkWalkLayers(doc.layers, 0); } catch (eL0) {} }
 
   // v11.17(安全): 路径文字(Type on a Path)的**基底路径**本身就是"无填充 + 无描边"的
   //   PathItem —— 按"未上色"口径会被判成垃圾, 可它一删, 上面的文字当场没。
@@ -4325,10 +4423,31 @@ function pfJunkEach(doc, cb) {
         for (var k2 = 0; k2 < clipGroups.length; k2++) {
           if (clipGroups[k2] === p) return true;
         }
+        // v12.60: 清单模式不跑那趟遍历 ⇒ clipGroups 是空的, 改用"就地判 + 记忆"。
+        //   判据与 clipGroups 完全一致(组成员里有 clipping===true 的, 整组算蒙版内容);
+        //   每个组只扫一次(命中/未命中都记), 候选对象再多也不会退化成逐组重扫。
+        if (groupHasClip(p)) return true;
       }
       try { p = p.parent; } catch (eC5) { break; }
     }
     return false;
+  }
+
+  // v12.60: 剪切组就地判定 + 记忆(仅清单模式用得上; 与 clipGroups 判据逐条等价)
+  var clipMemoYes = [], clipMemoNo = [];
+  function groupHasClip(g) {
+    var kk;
+    for (kk = 0; kk < clipMemoYes.length; kk++) { if (clipMemoYes[kk] === g) return true; }
+    for (kk = 0; kk < clipMemoNo.length; kk++) { if (clipMemoNo[kk] === g) return false; }
+    var gi = null, lim = 0, hit = false;
+    try { gi = g.pageItems; lim = gi.length; } catch (eGH) { clipMemoNo.push(g); return false; }
+    for (var j = 0; j < lim; j++) {
+      var c = false;
+      try { c = (gi[j].clipping === true); } catch (eGC) { c = false; }
+      if (c) { hit = true; break; }
+    }
+    if (hit) clipMemoYes.push(g); else clipMemoNo.push(g);
+    return hit;
   }
 
   // ---- 路径类: 游离点 + 未上色 ----
@@ -4379,7 +4498,8 @@ function pfJunkEach(doc, cb) {
 }
 
 // 只读统计: 三类各多少个(其中隐藏/锁定各几个) + 空文本里"纯空格"的条数
-function pfCleanupScan(doc, col) {
+//   inv (v12.60): 主遍历顺带采集的候选清单 —— 给了就省掉这趟全树(见 pfJunkEach 的说明)
+function pfCleanupScan(doc, col, inv) {
   var out = {
     stray:     { count: 0, hidden: 0, locked: 0 },
     unpainted: { count: 0, hidden: 0, locked: 0 },
@@ -4401,7 +4521,7 @@ function pfCleanupScan(doc, col) {
       try { len = String(it.contents || "").length; } catch (e2) {}
       if (len > 0) out.spaceOnly++;
     }
-  });
+  }, inv);
   return out;
 }
 
