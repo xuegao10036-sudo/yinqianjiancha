@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261204-01";
+  var JS_BUILD = "20261204-02";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.49";
+  var JSX_BUILD = "12.50";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -460,7 +460,7 @@
   function trapWidth() { return TRAP_W; }
   function trapAlign() { return TRAP_ALIGN; }
   function trapEqText() {   // 对齐下拉右侧那句换算提示(随对齐方式变; 要短, 240px 卡宽下不能折行)
-    return TRAP_ALIGN === "inside" ? "内缩 = 宽，不外扩" : "外扩 = 宽 ÷ 2";
+    return TRAP_ALIGN === "inside" ? "内缩 = 宽" : "外扩 = 宽÷2";
   }
   function thSave() {
     try {
@@ -1504,14 +1504,22 @@
         try { localStorage.setItem(PF_KEYS.trapW, String(v)); } catch (eTWw) {}
       };
     }
-    // v12.48: 卡⑨ 描边对齐下拉 —— 与描边宽同一套: 只落盘 + 就地改那行换算提示, 不重扫。
+    // v12.48: 卡⑨ 描边对齐 —— 与描边宽同一套: 只落盘 + 就地改那行换算提示, 不重扫。
     //   ⚠ 已加过描边的对象不受影响(jsx 侧 kept), 所以卡片上不提示"需要重跑"。
-    var taSel = $("selTrapAlign");
-    if (taSel) {
-      taSel.onchange = function () {
-        var v = taSel.value === "inside" ? "inside" : "center";
+    // v12.50: 下拉换成 .trap-seg 图标分段 —— 点一下换 .on, 不再有系统菜单。
+    var taSeg = $("segTrapAlign");
+    if (taSeg) {
+      taSeg.onclick = function (ev) {
+        var cell = ev && ev.target ? ev.target : null;
+        while (cell && cell !== taSeg && !cell.getAttribute("data-v")) cell = cell.parentNode;
+        if (!cell || cell === taSeg) return;
+        var v = cell.getAttribute("data-v") === "inside" ? "inside" : "center";
         TRAP_ALIGN = v;
         try { localStorage.setItem(PF_KEYS.trapAlign, v); } catch (eTAw) {}
+        var cells = taSeg.querySelectorAll("i[data-v]"), ci;
+        for (ci = 0; ci < cells.length; ci++) {
+          cells[ci].className = (cells[ci].getAttribute("data-v") === v) ? "on" : "";
+        }
         var eq = $("trapEq");
         if (eq) eq.textContent = trapEqText();
       };
@@ -2458,13 +2466,18 @@
             trapWidth() + '">' +
             '<span class="th-unit">mm</span>' +
           '</div>';
-          // v12.48: 第二行 = 对齐下拉 + 换算提示(提示随对齐方式变) —— 内描边时"外扩 = 宽 ÷ 2"是错的。
+          // v12.50(雪糕): 对齐改成**分段**(图1 那种), 不再用原生 select ——
+          //   select 在 CEP 里弹出的是系统菜单(图2 那块蓝底), 又丑又挡住上下两行。
+          //   ⚠ 试过图标版(AI 描边面板那种 L 形): 14~18px 下两档几乎分不清(四版对比都被糊成小块),
+          //     所以这里用两格文字 + 白底深字选中态, 外形沿用图1 的描边小框。
           tHtml += '<div class="trap-eq">' +
-            '<label class="trap-lb" for="selTrapAlign">对齐</label>' +
-            '<select id="selTrapAlign" class="th-sel trap-sel">' +
-              '<option value="center"' + (trapAlign() === "center" ? " selected" : "") + '>居中</option>' +
-              '<option value="inside"' + (trapAlign() === "inside" ? " selected" : "") + '>内描边</option>' +
-            '</select>' +
+            '<label class="trap-lb">对齐描边</label>' +
+            '<span class="trap-seg" id="segTrapAlign" role="group">' +
+              '<i data-v="center" class="' + (trapAlign() === "center" ? "on" : "") +
+                '" title="居中：墨带骑在路径上，两侧各外扩宽的一半">居中</i>' +
+              '<i data-v="inside" class="' + (trapAlign() === "inside" ? "on" : "") +
+                '" title="内描边：墨带整圈压在内侧，外侧不外扩(这一处的陷印不成立)">内描边</i>' +
+            '</span>' +
             '<span id="trapEq">' + esc(trapEqText()) + '</span>' +
           '</div>';
           // 文案: v11.103 起叫「一键加描边叠印」—— 12 字的老名字也放得下, 但既然只剩一颗,
