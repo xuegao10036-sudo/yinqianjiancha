@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261204-12";
+  var JS_BUILD = "20261207-05";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.60";
+  var JSX_BUILD = "12.65";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1645,7 +1645,7 @@
     // v5.20: 有隐藏内容时徽标转红(左边条维持黄色,仅徽标级别改 bad)
     // v11.66(P1/P2): "12 个" -> "隐藏 12 个"(原写法数字打头、没名词); ok 态 "无" -> "无隐藏"。
     return scanCk[1] ? card("隐藏", hdLevel,
-      hdTotal > 0 ? "隐藏 " + hdTotal + " 个" : "无隐藏",
+      hdTotal > 0 ? "隐藏 " + hdTotal : "无隐藏",
       hdHtml, hdTotal > 0 ? "bad" : "ok")
     : "";
   }
@@ -1658,7 +1658,7 @@
     var missingFonts = (d.fonts && d.fonts.missingFonts) ? d.fonts.missingFonts : [];
     var hasMissing = missingFonts.length > 0;
     // v11.66(P1): 补量词 —— "缺字体 2" -> "缺字体 2 个"
-    var missChip = hasMissing ? chip("bad", "缺字体 " + missingFonts.length + " 个") : "";
+    var missChip = hasMissing ? chip("bad", "缺字体 " + missingFonts.length) : "";
     var tinyChip = "";
     // v5.24: htx 提前计算——全转曲文案与徽标合并计数都要用
     var htx = (d.hiddenText && d.hiddenText.count > 0) ? d.hiddenText : null;
@@ -1687,7 +1687,7 @@
       if (hasMissing) fHtml += renderMissingFonts(missingFonts, fMissBtn);
     } else {
       fLevel = "bad";
-      fChip = "未转曲 " + d.fonts.totalText + " 个";
+      fChip = "未转曲 " + d.fonts.totalText;
       fChipLevel = "bad";
       // v7.1: 去掉冗余的"发现"与"涉及"
       //   包成单个 item 后 gap 只剩"文字块 ↔ 箭头"一处, 而箭头靠 margin-left:auto 贴右, 不受影响。
@@ -1758,7 +1758,7 @@
     //   ⚠ 旧 jsx 没有 d.overset ⇒ 不挂, 面板行为与本版前完全一致。
     var ovsChip = "";
     if (ovs && (ovsN > 0 || ovsFail > 0)) {
-      ovsChip = ovsN > 0 ? chip("bad", "溢出 " + ovsN + " 个") : chip("warn", "未查全");
+      ovsChip = ovsN > 0 ? chip("bad", "溢出 " + ovsN) : chip("warn", "未查全");
     } else if (ovs && !d.fonts.outlined) {
       ovsChip = chip("ok", "无溢出");
     }
@@ -1792,15 +1792,15 @@
       //   ⚠ 单位跟着设置走(tiny 可切 pt/mm): 一律走 sizeTxt, 别在这里拼 "pt" 字面量。
       //   ⚠ 符号用实体 &lt; 写 —— innerHTML 里裸 "<" 只要后面紧跟字母就会被当成标签
       //     ("<6pt" 会被解析成未知元素), 这里虽然有空格也不能赌。
-      fHtml += rowHead("&lt; " + sizeTxt(thv("tiny")) + ' 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
-        locBtnAt(3, "tiny", "选中字号 &lt; " + sizeTxt(thv("tiny")) + " 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
+      fHtml += rowHead("&lt;" + sizeTxt(thv("tiny")) + ' 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
+        locBtnAt(3, "tiny", "选中字号 &lt;" + sizeTxt(thv("tiny")) + " 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
         '<ul class="list">' + tiny.samples.map(function (s) {
           return '<li class="kv2" title="' + esc(s.t) + "  " + sizeTxt(s.pt, true) + '">' +
             '<span class="nm">' + esc(s.t) + '</span>' +
             '<span class="vl">' + sizeTxt(s.pt, true) + "</span></li>";
         }).join("") + "</ul>";
       // v11.66(P1): 补量词 —— "小字号 3" -> "小字号 3 处"(与"叠印 2 处"同词)
-      tinyChip = chip("bad", "小字号 " + tiny.count + " 处");
+      tinyChip = chip("bad", "小字号 " + tiny.count);
       fLevel = "bad";
     }
     // v5.21: 隐藏文字统计(树遍历只扫可见,隐藏的单独列出;字体名已并入缺失检测)
@@ -1822,7 +1822,7 @@
     // v5.24: 徽标合并计数——可见未转曲 + 隐藏文字合并为一个"未转曲 N 个"
     var totalOutline = d.fonts.totalText + (htx ? htx.count : 0);
     if (totalOutline > 0) {
-      fChip = "未转曲 " + totalOutline + " 个";
+      fChip = "未转曲 " + totalOutline;
       fChipLevel = "bad";
       fLevel = "bad";
     }
@@ -1874,11 +1874,11 @@
     if (embN === 0 && linkedN === 0 && rs.total === 0) {
       iChip = "无图片";
     } else if (missN > 0) {
-      iLevel = "bad"; iChip = "缺失 " + missN + " 张";
+      iLevel = "bad"; iChip = "缺失 " + missN;
     } else if (lowN > 0) {
       // v11.64: "有 2 张偏低" -> "偏低 2 张" —— 与"缺失 1 张"同形, 也符合 v11.61 定的
       //   "名词打头 + 数字 + 量词"口径(旧写法是数字打头)。
-      iLevel = "warn"; iChip = "偏低 " + lowN + " 张";
+      iLevel = "warn"; iChip = "偏低 " + lowN;
     } else if (rsIncomplete) {
       iLevel = "warn"; iChip = "未完成";
     } else if (linkedN > 0) {
@@ -1893,8 +1893,8 @@
     //   ⚠ 条件里要带 missN === 0: 缺了源文件的那张根本量不出 ppi, 这时说"全部达标"
     //     与同屏的「缺失 N 张」自相矛盾。带上它之后, 有缺失时这颗绿徽标永不出现。
     var iCand = [];
-    if (missN > 0) iCand.push({ t: "缺失 " + missN + " 张", lv: "bad" });
-    if (lowN > 0) iCand.push({ t: "偏低 " + lowN + " 张", lv: "warn" });
+    if (missN > 0) iCand.push({ t: "缺失 " + missN, lv: "bad" });
+    if (lowN > 0) iCand.push({ t: "偏低 " + lowN, lv: "warn" });
     if (rsIncomplete) iCand.push({ t: "未完成", lv: "warn" });
     // v12.10(雪糕选 B): 「有链接图」不在 iCand 里(它是常态, 挂卡头是噪音) ⇒ 下面的
     //   "首位相等才挂次位"对它永远不成立。后果: 有链接图且分辨率全清时, 主徽标是黄的
@@ -2104,14 +2104,14 @@
     //   ⚠ 候选只 push 上面四种; RGB/专色/混合色 仍只出现在灰色汇总行 —— 它们不属于
     //     "油墨总量/描边/色版" 这三类可下手的问题(要不要计入得单独拍板)。
     var bCand = [];
-    if (totalBad > 0) bCand.push(["bad", "超标 " + totalBad + " 处"]);
+    if (totalBad > 0) bCand.push(["bad", "超标 " + totalBad]);
     // v11.91: 四色黑排在超标之后、偏重之前 —— 它和超标常是同一批对象(总墨量 >= rbSum),
     //   但"可以直接点一下修掉"比"偏重"更该被看见。两者都命中时徽标读作
     //   "超标 N 处 · 四色黑 M 处", 正好是"超标里有 M 处是四色黑"。
-    if (rbN > 0) bCand.push(["bad", "四色黑 " + rbN + " 处"]);
-    if (totalWarn > 0) bCand.push(["warn", "偏重 " + totalWarn + " 处"]);
-    if (thinN > 0) bCand.push(["warn", "描边细 " + thinN + " 处"]);
-    if (lightN > 0) bCand.push(["warn", "色版网点浅 " + lightN + " 处"]);
+    if (rbN > 0) bCand.push(["bad", "四色黑 " + rbN]);
+    if (totalWarn > 0) bCand.push(["warn", "偏重 " + totalWarn]);
+    if (thinN > 0) bCand.push(["warn", "描边细 " + thinN]);
+    if (lightN > 0) bCand.push(["warn", "色版网点浅 " + lightN]);
     if (bCand.length === 0) {
       // v11.66(P2): "通过" 太笼统, 与「无叠印 / 无未使用」这一族不搭 ⇒ 改「无异常」
       bChip = "无异常";
@@ -2157,7 +2157,7 @@
       oLevel = "bad";
       // v10.22: 徽标并单枚(雪糕点名, 参考分级版"需处理 N · 正常 N"形态) ——
       //   "叠印 N 处" + 副徽标"白叠印 N 处" 两枚太长 ⇒ "叠印 N · 白 N" 一枚。
-      oChip = "叠印 " + ovpN + (ovpTrunc ? "+" : "") + " 处" +
+      oChip = "叠印 " + ovpN + (ovpTrunc ? "+" : "") +
         (ovpW > 0 ? " · 白叠印 " + ovpW : "");
       var oRows = (ovp.samples || []).map(function (s) {
         return { l: s.src === "text" ? "文字" : "图形", s: s };
@@ -2258,7 +2258,7 @@
     //   只要有得做(该清的叠印 / 该加的单黑)就出按钮, 两样都清零后按钮自动消失。
     if (tHasAddK100) {
       // 一处叠印都没有、只有待加单黑时: 卡头也换成它, 否则"需处理 0 · 正常 0"读不出重点。
-      if (ovpN === 0 && !ovpTrunc) { tLevel = "warn"; tChip = "待加单黑 " + ovpK100Todo + " 处"; }
+      if (ovpN === 0 && !ovpTrunc) { tLevel = "warn"; tChip = "待加单黑 " + ovpK100Todo; }
       tHtml += '<div class="dim">未加叠印的单黑 <b class="warn-t">' + ovpK100Todo +
         "</b> 处，勾选「单黑加叠印」可一并加上。</div>";
     }
@@ -2315,7 +2315,7 @@
     }
     var sUnusedTotal = sUnusedSw + sUnusedGd + sUnusedPt;
     if (sAnyData) {
-      if (sUnusedTotal > 0) { sLevel = "bad"; sChip = "未使用 " + sUnusedTotal + " 个"; }
+      if (sUnusedTotal > 0) { sLevel = "bad"; sChip = "未使用 " + sUnusedTotal; }
       // v11.27(雪糕选 C): 三行同款句式 -> 一张表。四类对象 × 三列指标, 本来就是表格。
       //   ① 颜色组也进表(它只有总数, 在用/未使用读不到 ⇒ 显示 "—" 并附注)。
       //   ② "在用"**不标绿** —— 一列全是绿反而看不出重点, 只把"未使用 > 0"标红。
@@ -2383,7 +2383,7 @@
       if (nAll === 0) {
         cHtml = '无游离点、未上色对象、空文本。';
       } else {
-        cLevel = "bad"; cChip = "可清理 " + nAll + " 个"; cChipLevel = "bad";
+        cLevel = "bad"; cChip = "可清理 " + nAll; cChipLevel = "bad";
         // v12.20(雪糕): 定位按钮下移到这一行末尾(仍只在有命中时给)。
         //   ⚠ 用 .row-head / .row-t 而非裸 <div>: 按钮要跟着文字走, 不能被 flex:1 顶到行右。
         cHtml = '<div class="row-head has-loc"><span class="row-t">游离点 <b class="warn-t">' + nStray +
@@ -2458,7 +2458,7 @@
           tLevel = tLeft > 0 ? "bad" : "ok";
           // v12.9: 补量词 —— 全站徽标口径是「名词 + 数字 + 量词」(隐藏 12 个 / 缺失 1 张 /
           //   未使用 4 个), 只有这里写成"待加 3"。
-          tChip = tLeft > 0 ? "待加 " + tLeft + " 个" : "已加完";
+          tChip = tLeft > 0 ? "待加 " + tLeft : "已加完";
           tHtml = '<ul class="sw-tbl">' +
             '<li class="sw-h"><span class="sw-nm"></span><b>需加</b><b>已加</b><b>待加</b></li>' +
             tRow("专色", tNeed, tNeedDone) +

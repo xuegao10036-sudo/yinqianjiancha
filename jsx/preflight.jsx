@@ -60,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.60";
+var PF_BUILD = "12.65";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -84,7 +84,7 @@ var PF_TH_DEF = {
   rbSum: 330,    // C+M+Y+K 之和达此值判四色黑(可转单黑)
   reso: 300,     // 图片有效分辨率低于此值(ppi)判偏低    <- 原 RESO_MIN
   cap: 5,        // 面板默认显示的样本条数(名单采集上限见 PF_SAMPLE_MAX)
-  scan: 3000,    // 每类对象最多扫描数量(防大卡死)       <- 原 MAX_SCAN
+  scan: 5000,    // 每类对象最多扫描数量(防大卡死)       <- 原 MAX_SCAN
   // v10.39: 隐藏文字统计的帧数上限提成真源 —— 前端那句"仅统计前 N 个"改读
   //   hiddenText.cap(本值), 不再两侧各写一个 500。
   htCap: 500     // 隐藏文字统计帧数上限(诊断性质, 大文档不再往下数, 挂 truncated)
@@ -304,18 +304,30 @@ function pfOversetInfo(tf) {
   try {
     if (tf.kind !== TextType.AREATEXT) return { over: false, diff: 0 };
     var all = pfStripWs(tf.contents);
+    var nAll = all.length;
+    // v12.63(性能): 空文本框直接收工 —— 省掉 tf.lines 与整个循环。包装稿里空框很常见。
+    //   结果与改前逐字一致: 原来 all 为空时, 无论有没有行, 差额都是 <= 0 ⇒ {over:false,diff:0}。
+    if (nAll === 0) return { over: false, diff: 0 };
     var lns = tf.lines;
     var ln = lns.length;
     // 有字却零行: 没有行对象可对账。按最严重情况算溢出 —— 报"干净"才是假阴性。
-    if (ln === 0) return { over: all.length > 0, diff: all.length };
-    var vis = "";
-    for (var i = 0; i < ln; i++) vis += lns[i].contents;
-    var d = all.length - pfStripWs(vis).length;
+    if (ln === 0) return { over: true, diff: nAll };
+    // v12.63(性能): 不再"先拼成长串、再对长串跑一遍正则"。
+    //   pfStripWs 是**逐字符删除**(删的是字符集里的单个字符, 不可能跨行), 所以
+    //   「拼完再删」≡「逐行删完再把长度加起来」—— 直接累加即可, 差额同一个数。
+    //   原写法在 ES3 里 `vis += ...` 是 O(总长²) 的字符串拷贝(字符串不可变), 之后还要
+    //   对拼好的整段再扫一遍正则; 包装稿的成分表/标签帧动辄几十行。
+    var visLen = 0;
+    for (var i = 0; i < ln; i++) visLen += pfStripWs(lns[i].contents).length;
+    var d = nAll - visLen;
     return { over: d > 0, diff: d > 0 ? d : 0 };
   } catch (e) { return null; }
 }
 function pfObjName(it) {
-  try { if (it.name && it.name !== "") return '"' + it.name + '"'; } catch (e) {}
+  // v12.63(性能): name 只跨桥读一次 —— 原写法 `it.name && it.name !== ""` 加拼接里再现,
+  //   同一个属性在一个表达式里读了 3 次; 5000 配额下每条路径的 3 读里有 2 读是白读。
+  //   语义等价: 空串/nil 都是 falsy, `if (n)` 与原 `n && n !== ""` 判的是同一件事。
+  try { var n = it.name; if (n) return '"' + n + '"'; } catch (e) {}
   return "";
 }
 
@@ -485,6 +497,65 @@ function pfCMYKDesc(v) {
   if (!v) return "(无)";
   return "C" + Math.round(v.cyan) + " M" + Math.round(v.magenta) +
          " Y" + Math.round(v.yellow) + " K" + Math.round(v.black);
+}
+
+// ============================================================
+// v12.61(性能: 同一个颜色只跨桥读一次)
+//   主遍历里一个颜色对象会被反复分解: 油墨总量(pfInkLightBoth)、四色黑(pfRichBlackChk)、
+//   单黑(pfIsK100Raw)、叠印说明(pfOvpInfo)+四分类(pfOvpClass2) —— 每个都要跨桥读一遍
+//   typename + 四个分量。一条"填充+描边都有"的路径因此要付 4~5 遍 × 2 个颜色。
+//   做法: 先把颜色**一次性读成普通 JS 对象**(属性名与 AI 颜色对象逐字一致), 之后所有
+//   既有判定函数原样跑在它上面 —— 读普通对象不跨桥, 判定逻辑一行都不用改。
+//   ⚠ 任何一处读不到(混合色 / 损坏文档 / 属性缺失)就**原样返回 live 对象** ⇒ 行为与今天
+//     逐字一致(调用方照旧 try/catch 兜成 null / false)。快照只在"读得全"时才生效。
+//   ⚠ 只用于**只读**扫描路径。写颜色的动作(转单黑 / 改描边色)一律继续拿 live 对象 ——
+//     往快照上写只会写到普通对象上, 对文档无效。
+//   ⚠ 渐变不收色标: 主遍历用不到, 收它反而白读几十个 stop(需要色标的只有色板那趟,
+//     它本来就走 live 对象)。
+// ============================================================
+function pfColorSnap(c) {
+  if (!c) return c;
+  var tn = "";
+  try { tn = c.typename; } catch (e0) { return c; }
+  var s = { typename: tn };
+  try {
+    if (tn === "CMYKColor") {
+      s.cyan = c.cyan; s.magenta = c.magenta; s.yellow = c.yellow; s.black = c.black;
+    } else if (tn === "GrayColor") {
+      s.gray = c.gray;
+    } else if (tn === "RGBColor") {
+      s.red = c.red; s.green = c.green; s.blue = c.blue;
+    } else if (tn === "SpotColor") {
+      var sp = c.spot;
+      if (sp) {
+        var base = null, sBase = null;
+        try { base = sp.color; } catch (e1b) { return c; }
+        if (base) {
+          var btn = "";
+          try { btn = base.typename; } catch (e1c) { return c; }
+          sBase = { typename: btn };
+          if (btn === "CMYKColor") {
+            sBase.cyan = base.cyan; sBase.magenta = base.magenta;
+            sBase.yellow = base.yellow; sBase.black = base.black;
+          } else if (btn === "GrayColor") { sBase.gray = base.gray; }
+          else if (btn === "RGBColor") { sBase.red = base.red; sBase.green = base.green; sBase.blue = base.blue; }
+        }
+        // colorType 是枚举值, 原样搬(判定侧比的是 ColorModel.PROCESS)
+        s.spot = { name: sp.name, colorType: sp.colorType, color: sBase };
+      } else {
+        s.spot = null;
+      }
+      s.tint = c.tint;
+    } else if (tn === "PatternColor") {
+      var pt = c.pattern;
+      s.pattern = pt ? { name: pt.name } : null;
+    } else if (tn === "GradientColor") {
+      var gr = c.gradient;
+      s.gradient = gr ? { name: gr.name } : null;
+    }
+    // 其它(NoColor / 未知类型): 只有 typename 就够 —— 判定函数都只按 typename 归类
+  } catch (eAny) { return c; }
+  return s;
 }
 
 // 判四色黑: 命中 true, 否则 false。
@@ -1154,8 +1225,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       var rfc = null, rsc = null;
       if (CK.ik) { // v10.0: 卡⑥关 ⇒ 不读油墨/极浅
         if (fld) { try { fc = pi.fillColor; } catch (e1) {} }
+        // v12.61: 颜色一次性读成快照 —— 下面 pfInkLightBoth / pfRichBlackChk / pfIsK100Raw /
+        //   pfOvpInfo / pfOvpClass2 全都跑在快照上, 不再各自跨桥读一遍 typename + 四分量。
+        //   (读不全时 pfColorSnap 原样返回 live 对象, 行为与今天一致)
+        fc = pfColorSnap(fc);
         try { rfc = pfInkLightBoth(fc); } catch (e3) { rfc = null; }
-        try { if (stk) { sc = pi.strokeColor; rsc = pfInkLightBoth(sc); } } catch (e4) { rsc = null; }
+        try { if (stk) { sc = pfColorSnap(pi.strokeColor); rsc = pfInkLightBoth(sc); } } catch (e4) { rsc = null; }
         // v11.81: 两个色各判一次卡⑥ 的四块 —— 判据与 inkBucket / pfLocInkAny 同源
         //   （total > INK_WARN 记超标；INK_OK ≤ total ≤ INK_WARN 记偏重；light 非空记极浅）。
         //   一个对象的填充与描边都命中同一块时只记一次 ⇒ 入池时天然不重复。
@@ -1183,18 +1258,22 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         try {
           if (pfOvpFill(pi)) {
             if (!fc) { try { fc = pi.fillColor; } catch (e1b) {} } // v10.11: ⑥关时命中才补读
+            fc = pfColorSnap(fc);   // v12.61
             pfOvpAdd("path", "填充", fc, nm, ownRef);
           } else if (fld) {
             if (!fc) { try { fc = pi.fillColor; } catch (e1c) {} }
+            fc = pfColorSnap(fc);   // v12.61
             if (fc && pfIsK100Raw(fc)) black.overprint.k100Todo++;
           }
         } catch (e8) {}
         try {
           if (pfOvpStroke(pi)) {
             if (!sc) { try { sc = pi.strokeColor; } catch (e2b) {} } // v10.11: 原 scO 补读改为统一兜底
+            sc = pfColorSnap(sc);   // v12.61
             pfOvpAdd("path", "描边", sc, nm, ownRef);
           } else if (stk) {
             if (!sc) { try { sc = pi.strokeColor; } catch (e2c) {} }
+            sc = pfColorSnap(sc);   // v12.61
             if (sc && pfIsK100Raw(sc)) black.overprint.k100Todo++;
           }
         } catch (e9) {}
@@ -1275,17 +1354,27 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
 
     // 通用: 取图片名称(name → file.name → 兜底)
     function imgName(item, fallback) {
-      try { if (item.name && item.name !== "") return item.name; } catch (e) {}
-      try { var f = item.file; if (f && f.name && f.name !== "") return f.name; } catch (e) {}
+      // v12.63(性能): 同上 —— item.name 3 读 -> 1 读, f.name 3 读 -> 1 读
+      try { var n = item.name; if (n) return n; } catch (e) {}
+      try { var f = item.file; if (f) { var fn = f.name; if (fn) return fn; } } catch (e) {}
       return fallback;
     }
 
     // 从 XMP 元数据提取"嵌入"类型图片的文件名(嵌入位图 name/file 属性为空,只能从 XMP 取)
     // XMP manifest 中每个条目有 stMfs:linkForm(EmbedByReference=链接 / EmbedByValue=嵌入) 和 stRef:filePath
-    function xmpEmbeddedNames() {
+    // v12.61(性能): 文档 XMP 整段只读一次 —— 卡⑤的嵌入图名与卡⑦的 HasVisibleOverprint
+    //   原先各读一遍 doc.XMPString(XMP 串可能很大, 每次跨桥都是整串取回)。
+    var xsOnce = null, xsOnceRead = false;
+    function docXmp() {
+      if (!xsOnceRead) {
+        xsOnceRead = true;
+        try { xsOnce = doc.XMPString; } catch (eXs) { xsOnce = null; }
+      }
+      return xsOnce;
+    }
+    function xmpEmbeddedNames(xs) {
       var names = [];
       try {
-        var xs = doc.XMPString;
         if (!xs) return names;
         var forms = [], paths = [], m;
         var reF = /<stMfs:linkForm>([^<]*)<\/stMfs:linkForm>/g;
@@ -1306,7 +1395,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     }
 
     // 无位图时跳过 XMP 解析(XMP 文本可能很大,解析开销高)
-    var xmpEmbNames = (CK.rs && ris.length > 0) ? xmpEmbeddedNames() : [];
+    var xmpEmbNames = (CK.rs && ris.length > 0) ? xmpEmbeddedNames(docXmp()) : [];
     var xmpSeq = 0;      // 顺序兜底指针
     var rasterIdx = 0;   // 已处理的嵌入位图计数
     var placedIdx = 0;   // 已处理的链接图计数
@@ -1532,11 +1621,24 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           }
         }
         var rtx = null, fcTx = null;
+        // v12.64(性能): 文字描边色**一次读出、三处复用**。原实现三处各读一次 ca.strokeColor:
+        //   卡⑥ 四色黑、卡⑦ 叠印描边命中、卡⑦ 未命中但描边宽>0 —— 后两处互斥, 但都与第一处
+        //   重复;两张卡默认都开 ⇒ 每个带描边的文字帧白读一次。
+        //   做成惰性记忆: 谁先要才读, 只读一次(⑥⑦都关时仍然一个属性都不读, 与改前一致)。
+        var scMemo = null, scDone = false;
+        function getStrokeColor() {
+          if (!scDone) {
+            scDone = true;
+            try { scMemo = pfColorSnap(ca.strokeColor); } catch (eSCm) { scMemo = null; }
+          }
+          return scMemo;
+        }
         if (CK.ik) {
           // v8.5: 填充色一次读出"油墨总量 + 极浅";ca 解析失败或混合色仍按旧口径记 mixed。
           if (!ca) { rtx = { total: -1, type: "mixed", desc: "混合颜色" }; }
           else {
             try { fcTx = ca.fillColor; } catch (eFc) { fcTx = null; }
+            fcTx = pfColorSnap(fcTx);   // v12.61
             try { rtx = pfInkLightBoth(fcTx); } catch (eTi) { rtx = { total: -1, type: "mixed", desc: "混合颜色" }; }
           }
           if (rtx) inkBucket(black.text, rtx, getSnip(), "填充");
@@ -1546,8 +1648,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           //   原来只判填充, 但文字一样可以带四色黑描边, 转单黑时那圈描边也该一起转,
           //   否则"报 N 转不到 N"。读法与 fillColor 完全一致(characterAttributes),
           //   混合属性读不到就当没有 —— 宁可不报, 不可误报。
-          var scTx = null;
-          try { scTx = ca.strokeColor; } catch (eScT) { scTx = null; }
+          var scTx = getStrokeColor();   // v12.64
           if (scTx && pfRichBlackChk(scTx)) black.richBlack.count++;
           // v11.81: 卡⑥ 入缓存（文字侧只判填充色 —— 与定位端 match 的文字口径一致，
           //   描边与"描边<0.1mm"块文字永不参与）。阈值同源：total > INK_WARN / ≥ INK_OK。
@@ -1573,6 +1674,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           //   pageItem 级 fillOverprint/strokeOverprint(探针 v1 实测为"缺失")。
           //   v10.0: 卡⑥关时上面的 fcTx 尚未读出, 这里补读一次(仅叠印命中才用到)。
           if (!CK.ik && ca) { try { fcTx = ca.fillColor; } catch (eFc2) { fcTx = null; } }
+          fcTx = pfColorSnap(fcTx);   // v12.61
           try {
             var ovf = pfCharOvpFill(ca), ovs = pfCharOvpStroke(ca);
             // v12.17(雪糕): 同图形侧 —— 没加叠印的单黑也要数出来(文字填充/描边各算一处)。
@@ -1585,13 +1687,13 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             }
             if (ovs) {
               // v8.6: 描边色只在真的命中叠印描边时才读(多数帧不描边, 这一读可省)
-              var scTx = null; try { scTx = ca.strokeColor; } catch (eSc) {}
+              scTx = getStrokeColor();   // v12.64
               pfOvpAdd("text", "描边", scTx, getSnip(), it);
             } else if (ca) {
               // 没开叠印描边 —— 先看这条描边是否真的存在(宽度>0), 再看它是不是单黑
               var swTx = 0; try { swTx = ca.strokeWeight; } catch (eSwT) { swTx = 0; }
               if (swTx > 0) {
-                var scTx2 = null; try { scTx2 = ca.strokeColor; } catch (eSc2) { scTx2 = null; }
+                var scTx2 = getStrokeColor();   // v12.64
                 if (scTx2 && pfIsK100Raw(scTx2)) black.overprint.k100Todo++;
               }
             }
@@ -1867,7 +1969,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     //   ⚠ 标签三态要分开: True / False / 没有该标签(未保存或老文档) —— 后者不表态, 不下发。
     if (CK.ov) {
       try {
-        var xsOvp = doc.XMPString;
+        var xsOvp = docXmp();
         if (xsOvp) {
           if (xsOvp.indexOf("<xmpTPg:HasVisibleOverprint>True</xmpTPg:HasVisibleOverprint>") > -1) black.ovpXmp = true;
           else if (xsOvp.indexOf("<xmpTPg:HasVisibleOverprint>False</xmpTPg:HasVisibleOverprint>") > -1) black.ovpXmp = false;
@@ -1997,7 +2099,7 @@ var PF_COLOR_EPS = 0.5;   // 分量容差(0~100 制), 0.5 足以吸收浮点噪�
 // v11.39: 颜色收集上限提到常量 —— 原先判定处写死两次(1831/1836)、
 //   两句拒绝删除的文案里又各写死一次(2056/2223), 改一处必漏三处。
 //   文案改成拼接本常量, 五处从此同一真源。
-var PF_COLOR_CAP = 4000;
+var PF_COLOR_CAP = 5000;
 
 // 左侧已分解版的"颜色相同"判定 —— 供 pfSwatchUsed 的 usedColors 循环
 //   复用同一份分解结果。色板色是固定的, 不这样做的话 N 次比对就要白解析 N 遍。
@@ -2013,19 +2115,37 @@ function pfColorSameParts(pa, b) {
   }
   return true;
 }
+// v12.61(性能): 两侧**都已是分解结果**时的纯比较 —— 一次跨桥读都没有。
+//   判据与 pfColorSameParts 逐条相同(类型 / 分量个数 / 逐分量容差), 只是不再现场分解 b。
+function pfColorSamePartsPre(pa, pb) {
+  if (!pa || !pb) return false;
+  if (pa.t !== pb.t) return false;
+  if (pa.v.length !== pb.v.length) return false;
+  for (var i = 0; i < pa.v.length; i++) {
+    if (Math.abs(pa.v[i] - pb.v[i]) > PF_COLOR_EPS) return false;
+  }
+  return true;
+}
 
 // 色板 -> 判断"是否在用"
-function pfSwatchUsed(sw, usedNames, usedColors) {
+function pfSwatchUsed(sw, usedNames, usedColors, usedParts) {
   try { if (pfIsSystemSwatch(sw)) return true; } catch (eS) {}
   var nm = "";
   try { nm = sw.name; } catch (e0) { return true; }   // 读不到名字: 保守当在用(不误删)
+  // v12.63(性能): 色板的颜色对象只跨桥读一次 —— 原实现 sw.color 在本函数里读了 4 次
+  //   (typename / spot / pattern / 赋给 sc)。色板多、又每轮重扫, 白读都是几千次起。
+  //   ⚠ 读不到时 swc 保持 null ⇒ 下面 swc.typename 照旧抛 ⇒ tn 为空 ⇒ 落进"名字兜底"
+  //     那一支 return true。与改前逐字一致(原实现也是 sw.color 抛 ⇒ tn 空 ⇒ 保守留)。
+  var swc = null;
+  try { swc = sw.color; } catch (eSwc) { swc = null; }
   var tn = "";
-  try { tn = sw.color.typename; } catch (e1) {}
+  try { tn = swc.typename; } catch (e1) {}
   // ① 专色: 名字匹配
   if (tn === "SpotColor") {
     if (usedNames["SPOTNAME:" + nm]) return true;
     try {
-      var sn = sw.color.spot && sw.color.spot.name;
+      var spW = swc.spot;
+      var sn = spW ? spW.name : null;
       if (sn && usedNames["SPOTNAME:" + sn]) return true;
     } catch (e2) {}
     return false;
@@ -2033,7 +2153,8 @@ function pfSwatchUsed(sw, usedNames, usedColors) {
   // 图案色: 按名字(与 pfUsedColorKeys ④ 的登记一致)
   if (tn === "PatternColor") {
     try {
-      var pn = sw.color.pattern && sw.color.pattern.name;
+      var ptW = swc.pattern;
+      var pn = ptW ? ptW.name : null;
       if (pn && usedNames["PATT:" + pn]) return true;
     } catch (e3) {}
     return false;
@@ -2041,8 +2162,7 @@ function pfSwatchUsed(sw, usedNames, usedColors) {
   // 渐变/其它: 名字兜底(无法安全按色值判)
   if (tn !== "CMYKColor" && tn !== "RGBColor" && tn !== "GrayColor") return true;
   // ② 印刷色: 容差匹配颜色列表
-  var sc = null;
-  try { sc = sw.color; } catch (e4) { return true; }
+  var sc = swc;
   // v10.43: 分解结果外提到循环外 —— sw.color 是固定的, 原实现每次循环
   //   都重新分解一遍, usedColors 有几百个时就白解析几百遍。
   var paSc = null;
@@ -2050,8 +2170,12 @@ function pfSwatchUsed(sw, usedNames, usedColors) {
   // v11.56: 色值解析失败必须**保守当在用**。旧实现返回 false(未使用), 在损坏文档或
   //   宿主瞬时异常时会把仍在使用的色板直接送进 remove()。
   if (!paSc) return true;
+  // v12.61(性能): 给了预分解结果(usedParts, 与 usedColors 等长)就走纯比较 ——
+  //   老实现每次比对都要把 usedColors[i] 重新跨桥分解一遍(typename + 四个分量),
+  //   色板数 × 已用色数 一乘就是几万次跨桥读。不传 parts 时行为与今天逐字一致。
+  var usePre = !!(usedParts && usedParts.length === usedColors.length);
   for (var i = 0; i < usedColors.length; i++) {
-    if (pfColorSameParts(paSc, usedColors[i])) return true;
+    if (usePre ? pfColorSamePartsPre(paSc, usedParts[i]) : pfColorSameParts(paSc, usedColors[i])) return true;
   }
   return false;
 }
@@ -2063,6 +2187,9 @@ function pfSwatchUsed(sw, usedNames, usedColors) {
 function pfUsedColorKeys(doc) {
   var names = {};      // 专色名(SPOTNAME:) / 图案引用(PATT:) / 渐变引用(GRAD:)
   var colors = [];     // 印刷色对象列表(容差匹配用)
+  // v12.61: 与 colors **等长**的预分解结果(采集时顺手算好, 零额外跨桥读) ——
+  //   采集失败的条目为 null(与 pfColorParts 读失败返 null 同一个含义: 永不匹配)。
+  var parts = [];
   var colorSeen = 0;   // 已登记的**不同色值**数(去重后), 防列表爆炸(大文档)
   // v11.1(审查 ④): 颜色去重键表 —— 原来 colorSeen 数的是"对象个数"且不去重:
   //   一张图里 5000 个对象都用同一个 K100, 旧写法会在第 4001 个对象上就把
@@ -2078,7 +2205,7 @@ function pfUsedColorKeys(doc) {
   function markIncomplete() { incomplete = true; }
   // v0.5.2: 成功遍历到的**顶层对象数**(不含子层下钻的重复计数)。
   var objCount = 0;
-  // v10.28: 颜色收集触顶标志(4000 上限) —— 触顶时删除动作拒绝执行,
+  // v10.28: 颜色收集触顶标志(5000 上限) —— 触顶时删除动作拒绝执行,
   //   防止"没收集到的颜色对应色板被误判为未使用"而误删(审计疑似4)。
   //   v11.1: 上限的计量单位由"对象数"改为"不同色值数"(见上 colorKeys)。
   var colorTruncated = false;
@@ -2098,7 +2225,12 @@ function pfUsedColorKeys(doc) {
     var t = "";
     try { t = c.typename; } catch (e) { markIncomplete(); return; }
     if (t === "SpotColor") {
-      try { if (c.spot && c.spot.name) names["SPOTNAME:" + c.spot.name] = 1; else markIncomplete(); }
+      // v12.63(性能): spot / spot.name 各只读一次(原各 2 次) —— 色板采集对每个对象都要走这一支
+      try {
+        var spm = c.spot;
+        var spn = spm ? spm.name : null;
+        if (spn) names["SPOTNAME:" + spn] = 1; else markIncomplete();
+      }
       catch (eSP) { markIncomplete(); }
       return;
     }
@@ -2119,22 +2251,33 @@ function pfUsedColorKeys(doc) {
     }
     if (t === "CMYKColor" || t === "RGBColor" || t === "GrayColor") {
       // v11.1(审查 ④): 先按原始分量拼键去重(键取不到时退回"逐对象登记", 宁多不少)
-      var ck = "";
+      var ck = "", pv = null;
       try {
-        if (t === "CMYKColor") ck = "C" + c.cyan + "," + c.magenta + "," + c.yellow + "," + c.black;
-        else if (t === "RGBColor") ck = "R" + c.red + "," + c.green + "," + c.blue;
-        else ck = "G" + c.gray;
-      } catch (eCK) { ck = ""; }
+        // v12.61: 四个分量各读一次, 同时拼去重键与预分解结果 —— 读取次数与旧实现相同
+        if (t === "CMYKColor") {
+          var v0 = c.cyan, v1 = c.magenta, v2 = c.yellow, v3 = c.black;
+          ck = "C" + v0 + "," + v1 + "," + v2 + "," + v3;
+          pv = { t: "cmyk", v: [v0, v1, v2, v3] };
+        } else if (t === "RGBColor") {
+          var r0 = c.red, r1 = c.green, r2 = c.blue;
+          ck = "R" + r0 + "," + r1 + "," + r2;
+          pv = { t: "rgb", v: [r0, r1, r2] };
+        } else {
+          var g0 = c.gray;
+          ck = "G" + g0;
+          pv = { t: "gray", v: [g0] };
+        }
+      } catch (eCK) { ck = ""; pv = null; }
       if (ck !== "") {
         if (colorKeys[ck]) return;                       // 完全同色: 已在列表里, 不重复登记
         if (colorSeen >= PF_COLOR_CAP) { colorTruncated = true; return; }
         colorKeys[ck] = 1;
         colorSeen++;
-        colors.push(c);
+        colors.push(c); parts.push(pv);
       } else {
         // v11.56: 分量读不出来时仍登记对象兜底, 同时标记采集不完整(禁止删除)。
         markIncomplete();
-        if (colorSeen < PF_COLOR_CAP) { colors.push(c); colorSeen++; } else { colorTruncated = true; }
+        if (colorSeen < PF_COLOR_CAP) { colors.push(c); parts.push(null); colorSeen++; } else { colorTruncated = true; }
       }
       return;
     }
@@ -2167,7 +2310,8 @@ function pfUsedColorKeys(doc) {
   }
 
   // 逐对象收色: 覆盖 PathItem / CompoundPathItem / GroupItem / RasterItem / PlacedItem
-  function collectItem(it, depth, countTop) {
+  // v12.64: 第 4 参 inSym = 本对象是否在**符号定义源**里(只有那里 ② 那趟看不到, 见下方注释)
+  function collectItem(it, depth, countTop, inSym) {
     // v10.60: 深度上限 20 -> 64, 与主扫描(visitItem / walkLayer / walkLayerHidden)
     //   同档。旧值 20 会让"第 21 层以上组内的颜色"登记不到 ⇒ 仍在用的色板可能被判
     //   "未使用"而误删(主扫描那边却统计得到 ⇒ 两侧对不上账)。统一 64 后同深同查。
@@ -2189,7 +2333,14 @@ function pfUsedColorKeys(doc) {
     try { if (it.filled !== false) mark(cFill); } catch (e1) { if (colorCapable) markIncomplete(); }
     try { if (it.stroked === true) mark(cStrk); } catch (e2) { if (colorCapable) markIncomplete(); }
     // v11.56: 符号定义源/组内的文字也要按字符区间采色。
-    if (tn === "TextFrame") collectTextColors(it);
+    // v12.64(性能): 但**普通文本帧只走 ② 那一趟就够了** —— doc.textFrames 是文档级扁平表,
+    //   ② 已经把每一个帧(含组内嵌套、含隐藏)都过一遍;这里再采一次等于同一帧的 textRanges
+    //   逐段跑两遍。色板段 0.9s 里这是最贵的一笔(每段一次 characterAttributes 跨桥)。
+    //   ⚠ 唯一不能省的是**符号定义源里的文本帧**: 定义源不在 doc.textFrames 里, ② 看不到它
+    //     (v11.56 的原始动机), 漏了就会把"只被符号定义引用的专色/渐变色标"判成未使用 ⇒ 误删。
+    //     故递归进 SymbolItem 时置 inSym, 组/复合路径往下原样传。
+    //   ⚠ 帧自身的 fillColor/strokeColor 与 pattern 兜底仍在下面照常做(两边取并集, 结果不变)。
+    if (tn === "TextFrame" && inSym === true) collectTextColors(it);
 
     // v0.5: 图案填充的"图案"句柄有时只能从 fillColor.pattern 读 —— 已在 mark() 内处理;
     //   另补一层 .pattern 直读(个别对象 filled 标志不可靠时兜底)
@@ -2200,10 +2351,10 @@ function pfUsedColorKeys(doc) {
     try {
       if (tn === "GroupItem") {
         var gi = it.pageItems;
-        for (var g = 0; g < gi.length; g++) collectItem(gi[g], depth + 1, false);
+        for (var g = 0; g < gi.length; g++) collectItem(gi[g], depth + 1, false, inSym);
       } else if (tn === "CompoundPathItem") {
         var ci = it.pathItems;
-        for (var c2 = 0; c2 < ci.length; c2++) collectItem(ci[c2], depth + 1, false);
+        for (var c2 = 0; c2 < ci.length; c2++) collectItem(ci[c2], depth + 1, false, inSym);
       } else if (tn === "SymbolItem") {
         // v11.54: **已放置的符号实例**要下钻定义源。
         //   ⚠ 与下面 ⑤ 的"忽略符号"不矛盾: 那条忽略的是 **doc.symbols 整个符号库**
@@ -2214,7 +2365,7 @@ function pfUsedColorKeys(doc) {
         try { ssym = pfSymSource(it); } catch (eS2) { ssym = null; }
         if (ssym && ssym.pageItems) {
           var spi = ssym.pageItems;
-          for (var sp = 0; sp < spi.length; sp++) collectItem(spi[sp], depth + 1, false);
+          for (var sp = 0; sp < spi.length; sp++) collectItem(spi[sp], depth + 1, false, true);
         } else {
           markIncomplete();
         }
@@ -2271,7 +2422,7 @@ function pfUsedColorKeys(doc) {
   //   ⚠ 取舍(用户选定「忽略符号」): 只统计**画板上的实际对象**, 不再看符号定义。
   //     且符号库是**文档级默认携带**的, 把它当"在用"几乎必然误判 —— 故必须忽略。
 
-  return { names: names, colors: colors, objCount: objCount,
+  return { names: names, colors: colors, parts: parts, objCount: objCount,
            colorTruncated: colorTruncated, incomplete: incomplete };
 }
 
@@ -2291,7 +2442,7 @@ function pfSwatchScan(doc, usedPre) {
       try { nm = sw.name; } catch (eN) { continue; }
       // v0.2: 传入 idx —— 系统四项位置兜底(名字读失败时仍能保住)
       try { if (pfIsSystemSwatch(sw, i)) isUsed = true; } catch (eSys) {}
-      if (!isUsed) isUsed = pfSwatchUsed(sw, used.names, used.colors);
+      if (!isUsed) isUsed = pfSwatchUsed(sw, used.names, used.colors, used.parts);
       if (isUsed) out.used++;
       else out.unused++;
     }
@@ -2378,7 +2529,7 @@ function pfClearUnusedGradPattern() {
       return pfReturn(res);
     }
 
-    // v10.28: 颜色收集触顶(4000 上限) ⇒ 未收集到的颜色对应色板可能被误判"未使用", 拒绝删除
+    // v10.28: 颜色收集触顶(5000 上限) ⇒ 未收集到的颜色对应色板可能被误判"未使用", 拒绝删除
     if (used.colorTruncated) {
       res.ok = false;
       res.error = "文档颜色数量超过收集上限(" + PF_COLOR_CAP + ")，为避免误删，本次不执行删除。";
@@ -2533,7 +2684,7 @@ function pfClearUnusedSwatches() {
       return pfReturn(res);
     }
 
-    // v10.28: 颜色收集触顶(4000 上限) ⇒ 未收集到的颜色对应色板可能被误判"未使用", 拒绝删除
+    // v10.28: 颜色收集触顶(5000 上限) ⇒ 未收集到的颜色对应色板可能被误判"未使用", 拒绝删除
     if (used.colorTruncated) {
       res.ok = false;
       res.error = "文档颜色数量超过收集上限(" + PF_COLOR_CAP + ")，为避免误删，本次不执行删除。";
@@ -2572,7 +2723,7 @@ function pfClearUnusedSwatches() {
       // v0.2: idx 传原始下标 —— 系统四项位置兜底
       var isS = false;
       try { isS = pfIsSystemSwatch(sw, j); } catch (eSys) {}
-      if (isS || pfSwatchUsed(sw, used.names, used.colors)) { kept++; continue; }
+      if (isS || pfSwatchUsed(sw, used.names, used.colors, used.parts)) { kept++; continue; }
       try { sw.remove(); removed.push(nm); }
       catch (eR) { failed.push(nm); }
     }
@@ -3351,13 +3502,18 @@ var PF_TRAP_DOC = null;
 var PF_WHITE_SW = /^(?:\[?(?:纸色|白色|White|Paper)\]?)$/i;
 function pfIsNoInkSpot(c) {
   try {
-    var nm = (c.spot && c.spot.name) ? String(c.spot.name) : "";
+    // v12.63(性能): spot 只读一次(原 3 次)、spot.name 只读一次(原 2 次)、tint 只读一次(原 2 次)。
+    //   陷印趟走的是 live 颜色(v12.61 的快照没接这里), 每个候选图元都要付这几读。
+    var sp = c.spot;
+    var spn = sp ? sp.name : null;
+    var nm = spn ? String(spn) : "";
     if (PF_WHITE_SW.test(nm)) return true;
-    var t = (typeof c.tint === "number") ? c.tint : 100;
+    var tv = c.tint;
+    var t = (typeof tv === "number") ? tv : 100;
     if (t <= 0.01) return true;                    // 0% 网点 = 不上墨
     var m = t / 100;
-    if (c.spot && c.spot.colorType === ColorModel.PROCESS) {
-      var base = c.spot.color;
+    if (sp && sp.colorType === ColorModel.PROCESS) {
+      var base = sp.color;
       if (base && base.typename === "CMYKColor") {
         return (Math.abs(base.cyan) * m < 0.5 && Math.abs(base.magenta) * m < 0.5 &&
                 Math.abs(base.yellow) * m < 0.5 && Math.abs(base.black) * m < 0.5);
@@ -3518,7 +3674,7 @@ function pfSpotWalkLayer(ly, fn, depth) {
 //   ⚠ 渐变/图案/RGB/灰度/无填充一律不收(规则里没有它们的位置)
 function pfTrapCollect(doc) {
   var out = { items: [], textSkipped: 0, capped: false };
-  var CAP = 4000;   // 防超大文档卡死
+  var CAP = 5000;   // 防超大文档卡死
   function onNode(node, kind) {
     if (kind === "text") { out.textSkipped++; return; }
     if (out.items.length >= CAP) { out.capped = true; return; }
@@ -3607,7 +3763,10 @@ function pfBoxCovers(o, ov, tol) {
 // 遮挡池条数上限 —— 超出就直接不判遮挡(退回旧行为), 防超大文档卡死。
 //   occluders 就是 pfTrapCollect 的 items, z 即下标 ⇒ 夹在中间的那段是**连续切片**,
 //   只需遍历 items[lo+1 .. hi-1], 不必全池扫。
-var PF_OCC_MAX = 4000;        // 池子超过这个数 ⇒ 放弃遮挡判定
+var PF_OCC_MAX = 5000;        // 池子超过这个数 ⇒ 放弃遮挡判定
+// ⚠ 必须 **≥ pfTrapCollect 里的 CAP**(两处都是 5000) —— 池子一旦比它大, 多出来的那段
+//   会落进 pfObstructed 的 `if (n > PF_OCC_MAX) return false` 分支(放弃遮挡判定),
+//   陷印会**静默多报**(把被遮挡的当成"相邻需要陷印")。改任一处必须同改另一处。
 // v12.16(雪糕 2026-11-26 的「条码.ai」实测): 400 -> **2000**。
 //   ⚠ 代价: 每一对近邻要扫的切片变长。实测 1805 条的稿从 142ms 涨到 181ms(Node),
 //     真机 ExtendScript 约慢 5~10 倍但同样是毫秒级到秒级; 若将来遇到超大稿变卡,
