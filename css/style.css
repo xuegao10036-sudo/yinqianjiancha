@@ -147,6 +147,13 @@ button, input { font-family: inherit; }
 }
 
 
+/* v12.76(雪糕): 卡「扩展」两键横排 —— 左键次一级(灰) 右键主操作(红)。
+   ⚠ 尺寸全沿 .btn-action(胶囊 / 40 高 / 14px / 600), 只改横向分配与左键配色;
+     两个键都能干不可逆的事, 但"扩全部"扫的是整个文档, 红留给它。 */
+.btn-duo { display: flex; gap: 10px; }
+.btn-duo .btn-action { flex: 1 1 0; width: auto; min-width: 0; }
+.btn-2nd { background: #3a3a3a; color: #eeeeee; }
+.btn-2nd:hover { background: #4a4a4a; }
 .action-row { margin-top: 8px; }
 
 /* 转曲前的图层处理选项(复选框) */

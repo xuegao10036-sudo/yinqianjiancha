@@ -60,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.73";
+var PF_BUILD = "12.76";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -1651,12 +1651,15 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             fonts.mixedFonts++;
           }
           if (fn && !seen[fn]) { seen[fn] = true; fonts.names.push(fn); }
+          // v12.74: 按字体名给帧建桶（缺失字体末尾才判得出，这里只记引用）
+          if (PF_LOC_SCAN && fn && fn !== "(混合字体)") { try { pfLocC3Name(fn, it); } catch (eC3n) {} }
           // v5.15: 极小字号检测(混合字号帧读 size 会抛异常,跳过不误报)
           try {
             var fsz = ca.size;
             if (typeof fsz === "number" && isFinite(fsz) && fsz > 0 && fsz < TINY_PT) {
               tiny.count++;
               if (tiny.samples.length < SAMPLE_CAP) tiny.samples.push({ t: getSnip(), pt: pfRound(fsz) }); // v10.43(P3-1): 硬编码 5 → SAMPLE_CAP
+              if (PF_LOC_SCAN) pfC3Push(PF_LOC_SCAN.c3.tiny, it);   // v12.74: 小字号入定位池
             }
           } catch (eSz) {}
           // v12.29: 文本溢出(只对区域文字; 判据与三态说明见 pfOversetInfo)
@@ -1666,6 +1669,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           if (ovi === null) overset.failed++;
           else if (ovi.over) {
             overset.count++;
+            if (PF_LOC_SCAN) pfC3Push(PF_LOC_SCAN.c3.ovs, it);    // v12.74: 溢出入定位池
             if (overset.samples.length < SAMPLE_CAP) overset.samples.push({ t: getSnip(), d: ovi.diff });
           }
         }
@@ -2044,6 +2048,18 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       }
       for (var mk in missMap) fonts.missingFonts.push(mk);
       fonts.missingFonts.sort(); // v5.6/B4: 固定字母序,同一文档每次检查列表顺序一致
+      // v12.74: 把"用了缺失字体"的帧倒进 ③ 的 miss 池 —— 名字来自同一张 missMap，与定位端同源。
+      if (PF_LOC_SCAN) {
+        var c3m = PF_LOC_SCAN.c3;
+        for (var mn in missMap) {
+          var mb = c3m.byName[mn];
+          if (!mb) continue;
+          for (var mbi = 0; mbi < mb.length; mbi++) pfC3Push(c3m.miss, mb[mbi]);
+        }
+        c3m.byName = null;                                        // 桶只是中转，用完释放
+        if (fonts.truncated || overset.truncated) c3m.cut = true;  // 本轮没扫全 ⇒ 缓存作废
+        try { c3m.n = doc.textFrames.length; } catch (eC3n2) { c3m.cut = true; }
+      }
     } catch (eMiss) {}
     // v5.16: v5.10~v5.12 的诊断量(res.fontDiag/文档级扫描/命中明细)已随根因
     // 确诊(占位条目)整体移除,检查耗时回到 v5.9 水平;占位条目过滤(pfIsFontMissing)保留。
@@ -5218,8 +5234,11 @@ function pfResoLow(ppi) {
 //        （v11.48 同类雷）。⇒ 下钻符号期间用 curSym 记住当前实例，
 //        一切入池都落在这个实例上；绝不能把定义源对象存进池子。
 //   ⚠ PF_LOC_USE_SCAN_CACHE = false 整条回落旧路径（一行切换，出问题先关它）。
-//   ⚠ ③④ **不进缓存**: 它们走 doc.textFrames / doc.placedItems 文档级集合，
-//     本来就快（v11.44 实测过），加缓存只会丢掉"隐藏对象"的口径。
+//   ⚠ ③ 只把 ovs / tiny / miss **三批**进缓存（v12.74），「全部文本」与 ④ 仍实扫：
+//     那三颗按钮每点一次要把整张文本表重判一遍（几千帧 × 深属性链），而结果在扫描轮早就算过了。
+//     进缓存改用「池 + 点击时复验 + 帧数守卫」，代价是"扫描后新改成溢出/小字号的帧选不到"
+//     （已有帧改过内容的由复验当场重判）；详见 pfLocFromScanText。
+//     ④ 走 doc.placedItems，本来就快；进缓存要丢"隐藏对象"的口径，不划算。
 var PF_LOC_USE_SCAN_CACHE = true;
 var PF_LOC_SCAN = null;
 // 隐藏池配额 —— 超大隐藏子树（整本画册的隐藏备份页）不该把检查拖慢。
@@ -5234,6 +5253,9 @@ function pfLocCacheReset(doc, ck) {
     ready: false,           // 扫描完整走完才盖章（中途抛错的是半成品，不能用）
     c5: [], c7: [], c9: [],
     c6: { over: [], heavy: [], light: [], thin: [] },
+    // v12.74: 卡③ 文本的三批命中池（ovs 溢出 / tiny 小字号 / miss 缺字体）。
+    //   byName 是"字体名 → 帧"的临时桶：缺失表要到扫描末尾才对比出来，先挂引用，末尾倒进 miss。
+    c3: { ovs: [], tiny: [], miss: [], byName: {}, n: -1, cut: false },
     hid: [],
     hidCut: false,
     overflow: false        // v11.100: 任一池超上限 ⇒ 本轮定位回落旧路径
@@ -5255,6 +5277,27 @@ function pfLocPush(arr, it) {
   arr.push(it);
 }
 
+// v12.74: 卡③ 入池 —— 上限与 ⑥⑦ 同为 400，但**超限只作废 ③ 自己的缓存**（c3.cut）；
+//   绝不能置 PF_LOC_SCAN.overflow —— 那会把 ⑤⑥⑦ 的缓存一起废掉。
+function pfC3Push(arr, it) {
+  if (!arr || !it) return;
+  if (arr.length >= PF_LOC_POOL_MAX) { try { if (PF_LOC_SCAN) PF_LOC_SCAN.c3.cut = true; } catch (eC3p) {} return; }
+  var n = arr.length;
+  for (var i = 0; i < n; i++) { if (arr[i] === it) return; }
+  arr.push(it);
+}
+
+// v12.74: 字体名 → 帧 的桶。缺失字体是扫描末尾对比出来的，那时拿不到遍历现场，
+//   只能先按名字把引用挂起来，末尾按缺失名单倒进 miss 池。纯内存操作，不跨桥。
+function pfLocC3Name(fn, it) {
+  var c3 = PF_LOC_SCAN.c3;
+  if (!c3 || c3.cut) return;
+  var b = c3.byName[fn];
+  if (!b) { b = c3.byName[fn] = []; }
+  if (b.length >= PF_LOC_POOL_MAX) { c3.cut = true; return; }
+  b.push(it);
+}
+
 // 父容器(组 / 图层)可选中状态缓存 —— 同一容器下的对象不再逐个重爬父链（v11.47）
 //   雪糕: "选中速度还能再快点么？还是没 AI 自带的选择所有文本快"。
 //   ⚠ 必须每轮 pfLocate 开头 `PF_LOC_CACHE.length = 0` —— 否则用户中途解锁/显示后
@@ -5263,6 +5306,9 @@ function pfLocPush(arr, it) {
 var PF_LOC_CACHE = [];
 function pfLocParentOk(p, d) {
   var n = PF_LOC_CACHE.length;
+  // v12.74: MRU 先查最后一条 —— 同一容器下的对象是连着来的，命中率接近 100%。
+  //   线性扫全表在"几千个各自独立的小组"的稿上会退化成平方级。
+  if (n > 0 && PF_LOC_CACHE[n - 1].p === p) return PF_LOC_CACHE[n - 1].ok;
   for (var i = 0; i < n; i++) { if (PF_LOC_CACHE[i].p === p) return PF_LOC_CACHE[i].ok; }
   var ok = true;
   if (d > PF_MAX_DEPTH) { PF_LOC_CACHE.push({ p: p, ok: true }); return true; }
@@ -5336,6 +5382,7 @@ function pfLocTake(doc, collName, out, keep) {
   try { coll = doc[collName]; } catch (e0) { return; }
   var lim = 0;
   try { lim = coll.length; } catch (e1) { return; }
+  var start = out.length;                     // v12.74: 进函数时 out 里已有的那批
   for (var i = 0; i < lim; i++) {
     var it = null;
     try { it = coll[i]; } catch (e2) { continue; }
@@ -5345,9 +5392,16 @@ function pfLocTake(doc, collName, out, keep) {
       try { ok = keep(it); } catch (e3) { ok = false; }
       if (!ok) continue;
     }
-    var dup = false;
-    for (var d = 0; d < out.length; d++) { if (out[d] === it) { dup = true; break; } }
-    if (!dup) out.push(it);
+    // v12.74: 去重只跟「进入本次调用前 out 里已有的那批」比 —— 同一个文档级集合内部
+    //   不可能有重复，原来的 for (d < out.length) 等于让集合自己跟自己比一遍
+    //   （5000 帧 = 1250 万次引用比较，纯白烧）；多集合合并（卡⑤ raster + placed）时
+    //   start > 0，该做的去重照做。
+    if (start > 0) {
+      var dup = false;
+      for (var d = 0; d < start; d++) { if (out[d] === it) { dup = true; break; } }
+      if (dup) continue;
+    }
+    out.push(it);
   }
 }
 
@@ -5597,6 +5651,49 @@ function pfLocFromScan(doc, n, sub, out) {
   return true;
 }
 
+// v12.74: 卡③ 的 ovs / tiny / miss 三批改吃扫描池 —— 点一次不再把几千个文本框重判一遍。
+//   三条硬守卫，缺一条就会给出过期结果：
+//     ① 该轮 ③ 确实扫过（ck.ft），且池子没被截断（c3.cut / 文本配额 / 溢出配额）
+//     ② 文档没换（doc 引用相同）
+//     ③ **文本框总数没变** —— 变了说明用户增删过文本，池子不再覆盖全集，直接回落实扫
+//   ⚠ 池里只存"扫描时命中"的帧 ⇒ 扫描后**新改成**溢出/小字号的帧选不到（已在卡③ 注释里说明）；
+//     已有帧改过内容的，由这里的复验判据当场重判，所以不会"选上一个已经修好的"。
+function pfLocFromScanText(doc, sub, out) {
+  if (!PF_LOC_USE_SCAN_CACHE) return false;
+  var s = PF_LOC_SCAN;
+  if (!s || !s.ready) return false;
+  try { if (s.doc !== doc) return false; } catch (eT0) { return false; }
+  if (!s.ck || !s.ck.ft) return false;
+  var c3 = s.c3;
+  if (!c3 || c3.cut) return false;
+  var nT = -1;
+  try { nT = doc.textFrames.length; } catch (eT1) { return false; }
+  if (nT !== c3.n) return false;
+  var pool = (sub === "ovs") ? c3.ovs : (sub === "tiny") ? c3.tiny : c3.miss;
+  if (!pool) return false;
+  for (var i = 0; i < pool.length; i++) {
+    var it = pool[i];
+    if (!it) continue;
+    var ok = false;
+    try {
+      if (sub === "ovs") {
+        var oi2 = pfOversetInfo(it);
+        ok = !!(oi2 && oi2.over);
+      } else if (sub === "tiny") {
+        var sz2 = -1;
+        try { sz2 = it.textRange.characterAttributes.size; } catch (eT2) { sz2 = -1; }
+        ok = (typeof sz2 === "number" && isFinite(sz2) && sz2 > 0 && sz2 < TINY_PT);
+      } else {
+        var fn2 = "";
+        try { fn2 = it.textRange.characterAttributes.textFont.name; } catch (eT3) { fn2 = ""; }
+        ok = !!(fn2 && pfIsFontMissing(fn2));
+      }
+    } catch (eT4) { ok = false; }
+    if (ok) out.push(it);
+  }
+  return true;
+}
+
 // 按卡号收集该卡的问题对象
 //   3 字体·转曲   4 图片嵌入   5 图片分辨率
 //   6 油墨·描边   7 叠印       9 清理
@@ -5614,6 +5711,14 @@ function pfLocCollect(doc, n, out, sub) {
   //   ⚠ ⑥⑦ **保持树递归**: 它们要 pathItems(3000+) + compoundPathItems + textFrames,
   //     三个集合逐个按下标索引反而更慢 —— v11.33 实测集合索引 476ms vs 树递归 7.9ms。
   if (n === 3) {
+    // v12.74: ovs / tiny / miss 先吃扫描池（三条守卫见 pfLocFromScanText）
+    if (sub === "ovs" || sub === "tiny" || sub === "miss") {
+      if (sub === "miss") {
+        try { pfEnsureFonts(); } catch (eMissP) {}
+        if (!__pfProbeOn && !__pfSysFontsReady) return;
+      }
+      if (pfLocFromScanText(doc, sub, out)) return;
+    }
     // 未转曲的必然还是 TextFrame(转曲后已变 Path/Group)
     // v12.32(雪糕): sub="ovs" —— 只选溢出的那批。判据必须与卡③ 同源(pfOversetInfo),
     //   否则面板写着「溢出文本框 1 个」、按钮却把 73 个框全选中, 与卡⑥⑦ 块内按钮的
@@ -6211,4 +6316,289 @@ function pfSnapBuild(opacityPct) {
     }
   }
   return pfReturn(res);
+}
+
+// ============================================================
+// v12.75(雪糕 2026-12-08): 一键扩展 —— 对象 → 扩展(填充 + 描边)
+//   ⚠ 为什么绕这么远: AI 的 JSX **没有** expand 接口(转曲有 TextFrame.createOutline,
+//     扩展连一个对象方法都没有), 唯一可脚本化的入口是菜单命令; 而 `Expand3` 每次调用
+//     都会**弹出扩展对话框**(模态), 批量跑不了。
+//     ⇒ 走"运行时生成临时动作(.aia) + app.loadAction / app.doScript": 参数里把
+//       「填充 / 描边」勾死、`/showDialog 0` 关掉对话框, 全程无弹窗。
+//     ⚠ 这条命令**只扩填充与描边**, 不像"扩展外观(expandStyle)"会把投影/发光这类
+//       活效果一起烤成死对象。
+//   ⚠ 验证: 扩展会把 1 条带描边的路径拆成 2 条(填充 1 + 描边轮廓 1), 所以用
+//     doc.pathItems / compoundPathItems 的长度变化 + 首个目标是否已成"死引用"双判;
+//     两个都不动 ⇒ 这台 AI 不认这条命令(或这批路径本来就没有可扩的东西), 如实报错,
+//     绝不假装成功。
+//   ⚠ 扩展是**破坏性**的: 描边宽度信息永久消失, 卡⑤/⑥ 的细描边与叠印判定随之失真。
+var PF_EXPAND_ACT = "pfExpFS";
+var PF_EXPAND_SET_PREFIX = "pfExp";
+
+// 动作文件里的名字是十六进制编码 —— 这是 .aia 自己的格式约定, 不是可选项
+function pfHexName(s) {
+  var h = "", i, c, x;
+  for (i = 0; i < s.length; i++) {
+    c = s.charCodeAt(i);
+    x = c.toString(16);
+    while (x.length < 2) x = "0" + x;
+    h += x;
+  }
+  return h;
+}
+
+// 生成"对象 → 扩展(填充 + 描边)"的临时动作文本
+//   参数键(objt / fill / strk / smth)是动作里 4 个勾选框的原始 key, 顺序也不能换。
+//   取值与"对象 → 扩展"对话框的默认一致: 填充=1 描边=1, 对象=0 渐变网格=0。
+//   ⚠ "对象"不勾 = 活画/混合对象不拆(它们本来也不在这张卡里), 文字也不转 —— 文字走「一键转曲」。
+function pfExpandAiaText(setName, actName) {
+  return [
+    "/version 3",
+    "/name [ " + setName.length,
+    "  " + pfHexName(setName),
+    "]",
+    "/isOpen 1",
+    "/actionCount 1",
+    "/action-1 {",
+    "  /name [ " + actName.length,
+    "    " + pfHexName(actName),
+    "  ]",
+    "  /keyIndex 0",
+    "  /colorIndex 0",
+    "  /isOpen 1",
+    "  /eventCount 1",
+    "  /event-1 {",
+    "    /useRulersIn1stQuadrant 0",
+    "    /internalName (ai_plugin_expand)",
+    "    /localizedName [ 6",
+    "      457870616e64",
+    "    ]",
+    "    /isOpen 0",
+    "    /isOn 1",
+    "    /hasDialog 1",
+    "    /showDialog 0",
+    "    /parameterCount 4",
+    "    /parameter-1 {",
+    "      /key 1868720756",
+    "      /showInPalette -1",
+    "      /type (boolean)",
+    "      /value 0",
+    "    }",
+    "    /parameter-2 {",
+    "      /key 1718185068",
+    "      /showInPalette -1",
+    "      /type (boolean)",
+    "      /value 1",
+    "    }",
+    "    /parameter-3 {",
+    "      /key 1937011307",
+    "      /showInPalette -1",
+    "      /type (boolean)",
+    "      /value 1",
+    "    }",
+    "    /parameter-4 {",
+    "      /key 1936553064",
+    "      /showInPalette -1",
+    "      /type (boolean)",
+    "      /value 0",
+    "    }",
+    "  }",
+    "}"
+  ].join("\n");
+}
+
+// 收集可扩展目标
+//   scope="sel" 只认当前选中(并且只收路径/复合路径/组 —— 文字与位图不归这张卡);
+//   其余 = 文档里全部"可见且未锁定"的路径。
+//   ⚠ 复合路径的**组件**要跳过: 选中一个组件等于选中整条复合路径, 会和
+//     doc.compoundPathItems 重复入列(数字虚高一倍, 选集里也重复);
+//   ⚠ 参考线(guides)与剪切蒙版路径(clipping)一律跳过 —— 扩展蒙版路径会把蒙版拆掉。
+function pfExpandTargets(scope) {
+  var out = { list: [], skip: 0 };
+  var doc = app.activeDocument;
+  var i, it, tn, bad, par, ed, b, cur;
+  if (scope === "sel") {
+    cur = null;
+    try { cur = doc.selection; } catch (eS) { cur = null; }
+    if (!cur) cur = [];
+    for (i = 0; i < cur.length; i++) {
+      it = cur[i];
+      tn = "";
+      try { tn = it.typename; } catch (eT) { continue; }
+      if (tn !== "PathItem" && tn !== "CompoundPathItem" && tn !== "GroupItem") { out.skip++; continue; }
+      if (tn === "PathItem") {
+        par = "";
+        try { par = it.parent.typename; } catch (eP0) {}
+        if (par === "CompoundPathItem") { out.skip++; continue; }
+        bad = false;
+        try { if (it.guides === true || it.clipping === true) bad = true; } catch (eG0) {}
+        if (bad) { out.skip++; continue; }
+      }
+      out.list.push(it);
+    }
+    return out;
+  }
+  // 全部: doc.pathItems 按下标取值会线性变慢, 但这里整轮只跑一次, 可以接受
+  var ps = null, n = 0;
+  try { ps = doc.pathItems; n = ps.length; } catch (ePL) { n = 0; }
+  for (i = 0; i < n; i++) {
+    it = null;
+    try { it = ps[i]; } catch (ePi) { continue; }
+    if (!it) continue;
+    par = "";
+    try { par = it.parent.typename; } catch (eP1) {}
+    if (par === "CompoundPathItem") continue;    // 组件: 由下面的 compoundPathItems 整条收
+    bad = false;
+    try { if (it.guides === true || it.clipping === true) bad = true; } catch (eG1) {}
+    if (!bad) {
+      // item.editable 一条属性就覆盖"自身锁定 + 祖先(组/图层)锁定 + 隐藏",
+      //   比 pfBlockInfo 的整条 parent 链便宜得多; 读不到(老版本)时回落 pfBlockInfo
+      ed = null;
+      try { ed = it.editable; } catch (eEd) { ed = null; }
+      if (ed === false) bad = true;
+      else if (ed === null) {
+        b = null;
+        try { b = pfBlockInfo(it); } catch (eB) {}
+        if (b) bad = true;
+      }
+    }
+    if (bad) out.skip++;
+    else out.list.push(it);
+  }
+  var cps = null, cn = 0;
+  try { cps = doc.compoundPathItems; cn = cps.length; } catch (eCL) { cn = 0; }
+  for (i = 0; i < cn; i++) {
+    it = null;
+    try { it = cps[i]; } catch (eCi) { continue; }
+    if (!it) continue;
+    bad = false;
+    try { if (it.clipping === true) bad = true; } catch (eG2) {}
+    if (!bad) {
+      ed = null;
+      try { ed = it.editable; } catch (eEd2) { ed = null; }
+      if (ed === false) bad = true;
+      else if (ed === null) { b = null; try { b = pfBlockInfo(it); } catch (eB2) {} if (b) bad = true; }
+    }
+    if (bad) out.skip++;
+    else out.list.push(it);
+  }
+  return out;
+}
+
+// 点按钮前的探针: 报"这一下会扩多少个" —— 与 pfLinkScope 同一用途(确认框报数量)
+function pfExpandScope() {
+  var res = { ok: false };
+  try {
+    if (app.documents.length === 0) {
+      res.error = "当前没有打开的文档，请先打开一个 AI 文件。";
+      return pfReturn(res);
+    }
+    var a = pfExpandTargets("all");
+    var s2 = pfExpandTargets("sel");
+    res.ok = true;
+    res.all = a.list.length;
+    res.allSkip = a.skip;
+    res.sel = s2.list.length;
+    res.selSkip = s2.skip;
+  } catch (err) {
+    res.ok = false;
+    res.error = "读取扩展范围失败: " + String(err && err.message ? err.message : err);
+  }
+  return pfReturn(res);
+}
+
+// 真干活: 选中 → 静默扩展 → 校验 → 作废定位缓存
+function pfExpandPaths(scope) {
+  var res = { ok: false };
+  var t0 = new Date().getTime();
+  var uiSaved = null, tmpSet = "", tmpFile = null, tList = [];
+  try {
+    if (app.documents.length === 0) {
+      res.error = "当前没有打开的文档，请先打开一个 AI 文件。";
+      return pfReturn(res);
+    }
+    var doc = app.activeDocument;
+    var t = pfExpandTargets(scope);
+    tList = t.list;
+    res.scope = (scope === "sel") ? "sel" : "all";
+    res.skipped = t.skip;
+    res.expanded = tList.length;
+    if (!tList.length) {
+      res.error = (scope === "sel")
+        ? "选中的对象里没有可扩展的路径（文字请用「一键转曲」，位图不参与扩展）。"
+        : "文档里没有可扩展的路径（可能全部被锁定或隐藏）。";
+      return pfReturn(res);
+    }
+
+    var beforeP = 0, beforeC = 0;
+    try { beforeP = doc.pathItems.length; } catch (eBP) {}
+    try { beforeC = doc.compoundPathItems.length; } catch (eBC) {}
+
+    // 一次性塞选集: 逐项 selected = true 在几千个对象上要几十秒, doc.selection = 数组是一条命令
+    try { doc.selection = null; } catch (eNul) {}
+    try { doc.selection = tList; } catch (eSelSet) {
+      res.error = "选中这批对象失败（可能混进了不可选中的对象）: " +
+        String(eSelSet && eSelSet.message ? eSelSet.message : eSelSet);
+      return pfReturn(res);
+    }
+
+    var stamp = new Date().getTime();
+    tmpSet = PF_EXPAND_SET_PREFIX + stamp;
+    try { uiSaved = app.userInteractionLevel; } catch (eUi) { uiSaved = null; }
+    try { app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS; } catch (eUi2) {}
+
+    var actErr = "";
+    try {
+      tmpFile = new File(Folder.temp.fsName + "/pf_expand_" + stamp + ".aia");
+      tmpFile.encoding = "UTF-8";
+      if (!tmpFile.open("w")) throw new Error("临时动作文件写不进去: " + tmpFile.fsName);
+      tmpFile.write(pfExpandAiaText(tmpSet, PF_EXPAND_ACT));
+      tmpFile.close();
+      app.loadAction(tmpFile);
+      app.doScript(PF_EXPAND_ACT, tmpSet);
+    } catch (eRun) {
+      actErr = String(eRun && eRun.message ? eRun.message : eRun);
+    }
+
+    var afterP = 0, afterC = 0;
+    try { afterP = doc.pathItems.length; } catch (eAP) {}
+    try { afterC = doc.compoundPathItems.length; } catch (eAC) {}
+    // 首个目标成了死引用 = 扩展真的把它替换掉了
+    var dead = false;
+    try { if (!tList[0].parent) dead = true; } catch (eDead) { dead = true; }
+
+    res.pathsBefore = beforeP;
+    res.pathsAfter = afterP;
+    res.cpBefore = beforeC;
+    res.cpAfter = afterC;
+    res.changed = (afterP !== beforeP) || (afterC !== beforeC) || dead;
+
+    if (!res.changed) {
+      res.error = "扩展没有生效" + (actErr ? "：" + actErr
+        : "（命令执行了，但文档里一个对象都没变 —— 这批路径可能本来就没有可扩的填充/描边，或这台 AI 不认这条命令）") + "。";
+      return pfReturn(res);
+    }
+
+    // 定位缓存整批作废 —— 池里存的都是扩展前那批对象, 现在多数已成死引用(v11.48 同型雷)
+    PF_LOC_SCAN = null; PF_LOC_HID_N = 0;
+    PF_PX_CACHE = {}; PF_PX_N = 0;
+    try { PF_TX_INV.ok = false; } catch (eTi) {}
+
+    res.ok = true;
+    res.ms = new Date().getTime() - t0;
+    res.message = "已扩展 " + res.expanded + (res.scope === "sel" ? " 个选中路径" : " 个路径") +
+      "（路径数 " + beforeP + " → " + afterP + "）" +
+      (res.skipped ? "，跳过 " + res.skipped + " 个（锁定/隐藏/参考线/蒙版/非路径对象）" : "") +
+      (actErr ? "；命令回报: " + actErr : "") + "。";
+    return pfReturn(res);
+  } catch (err) {
+    res.ok = false;
+    res.error = "扩展失败: " + String(err && err.message ? err.message : err);
+    return pfReturn(res);
+  } finally {
+    try { app.unloadAction(tmpSet, ""); } catch (eU1) {}
+    try { app.unloadAction(PF_EXPAND_ACT, tmpSet); } catch (eU2) {}
+    try { if (tmpFile && tmpFile.exists) tmpFile.remove(); } catch (eRm) {}
+    try { if (uiSaved !== null) app.userInteractionLevel = uiSaved; } catch (eUi3) {}
+  }
 }

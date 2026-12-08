@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261208-08";
+  var JS_BUILD = "20261208-11";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.73";
+  var JSX_BUILD = "12.76";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1350,6 +1350,28 @@
     { t: "对照", i: 9, f: renderCardSnapshot }
   ];
 
+  // ------------------------------------------------------------
+  // v12.75(雪糕 2026-12-08): 卡「扩展」—— 把路径的填充/描边扩展成面
+  //   等价于 对象 → 扩展(勾选「填充」+「描边」)。
+  //   ⚠ 它不是"检查结果", 所以**不进** CARD_SPECS / CARD_ORDER(那两处管的是检查卡的
+  //     排序与开关) —— 固定挂在所有检查卡之后; 也因此 ckArgs 的位序一位都不用动。
+  //   ⚠ 破坏性: 扩展完描边宽度信息**永久消失**, 卡⑥/⑦ 的细描边与叠印判定随之失真。
+  //     正文那句提示与确认框那句"不可撤销"都必须留着。
+  var EXPAND_LAST = null;   // { ok:bool, chip:string } 本会话最近一次结果 → 徽标回显
+  function renderCardExpand() {
+    var lv = "warn", chipTxt = "未执行";   // 黄 = "还没做"，与"已扩展"(绿)区分开
+    if (EXPAND_LAST) { lv = EXPAND_LAST.ok ? "ok" : "bad"; chipTxt = EXPAND_LAST.chip; }
+    var body =
+      '<div class="dim">等价于 对象 → 扩展(勾选 <b>填充</b> 与 <b>描边</b>)。扩展后描边变成面，' +
+      '宽度信息永久消失，卡⑤/⑥ 的细描边与叠印判定会随之失真 —— 只在出片前用，先存盘。</div>' +
+      '<div class="dim">「扩选中」只动你选定的对象；「扩全部」动全文档可见且未锁定的路径' +
+      '(参考线、剪切蒙版路径跳过)。</div>' +
+      '<div class="action-row btn-duo">' +
+      '<button class="btn-action btn-2nd" id="btnExpandSel" title="只处理当前选中的对象">扩选中</button>' +
+      '<button class="btn-action" id="btnExpandAll" title="处理全文档可见且未锁定的路径">扩全部</button></div>';
+    return card("扩展", lv, chipTxt, body);
+  }
+
   function render(d) {
     lastDocKey = docKey(d); // v5.6: 记录文档指纹,供焦点切换比对
     LAST_SCAN = d;          // v11.104: 供各确认框报数量
@@ -1441,6 +1463,7 @@
     //   ⚠ 只影响渲染顺序; 传给 jsx 的卡开关仍按固定卡序(ckArgs()+swArg()), 否则 c1..c9 会错位。
     var html = "", _oi;
     for (_oi = 0; _oi < CARD_ORDER.length; _oi++) html += (cards[CARD_ORDER[_oi]] || "");
+    html += renderCardExpand();   // v12.75: 扩展卡固定挂在所有检查卡之后(它不参与排序/开关)
     $("results").innerHTML = pfExpandHtml(html);
     pfRestoreExpanded();   // v11.75: 重绘后按存档恢复各卡展开态
     // v10.42: 新内容已就位 ⇒ 撤掉占位高度(此后高度由真实内容决定; 滚动位置全程未被夹动)
@@ -2671,7 +2694,8 @@
     : ("操作失败。返回: " + String(raw).substring(0, 120));
   }
 
-  function execAction(jsxFns, successMsg) {
+  // v12.75: 第 3 参 onData —— 卡「扩展」要用本轮结果回填徽标(其余入口不传, 行为不变)
+  function execAction(jsxFns, successMsg, onData) {
     // v11.39: 静默吞点击 → 给一句提示。按钮虽已被 actBegin 置 disabled, 但
     //   .btn-action 之外还有可点目标(设置齿轮、遮罩里的按钮), 撞上时原实现纯粹无声,
     //   用户只会觉得"点了没反应、面板卡了"。与 run() 的"正在检查中"同一口径。
@@ -2686,6 +2710,7 @@
       var ok = !!(data && data.ok);
       // v8.8: 失败路径要保留错误提示(见 actFinish)
       var actMsg = ok ? (data.message || successMsg || "操作完成") : actFailMsg(data, raw);
+      if (onData) { try { onData(data, ok); } catch (eOD) {} }   // v12.75
       actFinish(!ok, actMsg);
     });
   }
@@ -2880,6 +2905,42 @@
       });
     }, "确认转曲");
   }
+
+  // v12.75(雪糕)/v12.76: 卡「扩展」入口 —— 两键各传 scope, 探针报数量 → 确认框 → 文档指纹 → 执行
+  //   ⚠ 先探范围再问: 用户点不可逆按钮之前最想知道的正是"这一下会动多少个"(与 onEmbed 同法)。
+  function onExpand(scope) {
+    if (actionBusy) { showNotice("上一个操作还在执行，请稍候再试。"); return; }
+    var onlySel = scope === "sel";   // v12.76: 由按哪个键决定, 不再读复选框
+    execJsx("pfExpandScope();", function (data) {
+      if (!data || !data.ok) { showError((data && data.error) || "读取扩展范围失败。"); return; }
+      var n = onlySel ? (data.sel || 0) : (data.all || 0);
+      if (!n) {
+        showError(onlySel
+          ? "没选中可扩展的路径(文字请用「一键转曲」，位图不参与扩展)。"
+          : "文档里没有可扩展的路径(可能全部被锁定或隐藏)。");
+        return;
+      }
+      var msg = onlySel
+        ? "将扩展当前选中的 " + n + " 个路径(对象 → 扩展: 填充 + 描边)。"
+        : "将扩展文档里全部可见且未锁定的 " + n + " 个路径(对象 → 扩展: 填充 + 描边)" +
+          ((data.allSkip || 0) > 0 ? "，跳过 " + data.allSkip + " 个锁定或隐藏对象" : "") + "。";
+      msg += "\n扩展后描边变成面，宽度信息永久消失，细描边与叠印的判定会随之失真。";
+      msg += "\n此操作不可撤销，先存盘。确定继续？";
+      customConfirm(msg, function () {
+        // v10.35 同款: 确认框开着时切了文档 ⇒ 拦下, 免改错文件
+        docGuard(function () {
+          EXPAND_LAST = null;
+          execAction("pfExpandPaths(\"" + (onlySel ? "sel" : "all") + "\");", "扩展完成。",
+            function (d2, ok2) {
+              EXPAND_LAST = ok2
+                ? { ok: true, chip: "已扩展 " + (d2.expanded || 0) }
+                : { ok: false, chip: "扩展失败" };
+            });
+        });
+      }, "确认扩展");
+    });
+  }
+
   // v8.1: 嵌入范围改为"点嵌入时按需统计" —— 旧版读本轮检查结果里的 linkedAll/linkedHidden,
   //   而那两个数是每轮检查都做一遍的全文档 placedItems 遍历,只为这个确认框服务(用户极少点)。
   //   现改为点按钮时现调 pfLinkScope();取数失败退回泛化文案,绝不阻断嵌入。
@@ -3578,6 +3639,8 @@
     }
     if (msHit) { toggleMsDetail(msHit); return; }
     if (t && t.id === "btnOutline") onOutline();
+    else if (t && t.id === "btnExpandSel") onExpand("sel");   // v12.76: 卡「扩展」两键
+      else if (t && t.id === "btnExpandAll") onExpand("all");
     else if (t && t.id === "btnEmbed") onEmbed();
     else if (t && t.id === "btnOvpClear") onOvpClear();
     else if (t && t.id === "btnClearSwatches") onClearSwatches(); // v10.13: 卡⑧
