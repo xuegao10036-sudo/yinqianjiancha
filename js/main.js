@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261207-05";
+  var JS_BUILD = "20261208-08";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.65";
+  var JSX_BUILD = "12.73";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1185,8 +1185,17 @@
     return '<button class="ink-loc" data-locate="' + n + '"' +
       (sub ? ' data-sub="' + sub + '"' : "") +
       ' title="' + esc(tip || "只选中这一块的问题对象 (锁定/隐藏的只提示位置，不改状态)") + '">' +
-      '<svg viewBox="-52.5 63.8 881.4 932.6" width="12" height="12" aria-hidden="true">' +
-      '<path fill="currentColor" d="M828.9 697.6L643.3 512 195.1 63.8v896.4l262.5-262.6z"/>' +
+      // v12.72(雪糕: "用我发的这个形状吧" —— 直接给了设计稿的 SVG path):
+      //   v12.71 是拿她那张截图**反算拟合**的(三顶点 + 三圆角), 已经够像; 但有原始矢量就用原始的。
+      //   原 path 在 "0 0 1118.91 1329.08" 的画布里, 12 段三次贝塞尔 —— 是一条**描出来的轮廓**
+      //   (四条边都带微弧, 不是规则三角形), 墨迹 1118.91×1329.08 ⇒ 宽高比 0.8419,
+      //   和截图实测的 32:38(0.842) 完全对得上。
+      //   ⇒ 只做**等比归一化**: 缩放成高 8.8、墨迹包围盒中心落在 (5,5), 换到 "0 0 10 10"。
+      //     其余一个字没改: fill="currentColor"(#9c9c9c, hover+active 转白)、无描边、12px / 16px 盒。
+      //   和截图逐像素比 IoU **0.963**(v12.71 那版拟合是 0.919)。
+      //   ❗ 一律用 C(原图就是 C) —— 别改成 A: bt117 按"数字两两成对"取样, A 的 7 个数会把取样错位。
+      '<svg viewBox="0 0 10 10" width="12" height="12" aria-hidden="true">' +
+      '<path fill="currentColor" d="M1.315 1.567 C1.326 0.771 2.252 0.309 2.88 0.805 C4.575 2.093 6.281 3.367 7.979 4.652 C8.111 4.752 8.246 4.851 8.373 4.959 C9.037 5.525 8.63 6.647 7.794 6.721 C7.207 6.779 6.619 6.836 6.032 6.894 C5.793 6.918 5.553 6.938 5.315 6.968 C5.123 6.993 4.953 7.077 4.809 7.204 C4.701 7.299 4.601 7.405 4.501 7.509 C3.992 8.035 3.49 8.57 2.979 9.094 C2.466 9.637 1.551 9.425 1.337 8.707 C1.304 8.605 1.296 8.5 1.296 8.394 C1.296 7.265 1.31 2.714 1.315 1.567 Z"/>' +
       '</svg></button>';
   }
   function inkLocBtn(sub) {
@@ -1321,6 +1330,26 @@
     pfSaveExpanded();
   }
 
+  // ============================================================
+  // v12.67: 卡片**装配表** —— 一张卡 = 一条 { 标题, 开关位, 生成函数 }。
+  //   ⚠ 下标 = cards[] 位次 = ckArgs() 的位序(0..9), 与 CARD_ORDER / CK_NAMES 同源。
+  //     加一张卡 = 表里加一行 + CK_NAMES 加一个名字 + ckArgs 加一位, 不再动 render()。
+  //   ⚠ 生成函数仍是 function renderCardX(d, scanCk); **门控搬到 safeCard** ——
+  //     各卡内部原来那句 scanCk[i] ? … : "" 全部去掉(11 处), 输出逐字节不变。
+  // ============================================================
+  var CARD_SPECS = [
+    { t: "画板", i: 0, f: renderCardArtboard },
+    { t: "隐藏", i: 1, f: renderCardHidden },
+    { t: "字体", i: 2, f: renderCardFont },
+    { t: "图片", i: 3, f: renderCardImages },
+    { t: "油墨 · 描边", i: 4, f: renderCardInkStroke },
+    { t: "叠印", i: 5, f: renderCardOverprint },
+    { t: "色板", i: 6, f: renderCardSwatch },
+    { t: "清理", i: 7, f: renderCardCleanup },
+    { t: "专色描边", i: 8, f: renderCardSpotTrap },
+    { t: "对照", i: 9, f: renderCardSnapshot }
+  ];
+
   function render(d) {
     lastDocKey = docKey(d); // v5.6: 记录文档指纹,供焦点切换比对
     LAST_SCAN = d;          // v11.104: 供各确认框报数量
@@ -1390,36 +1419,23 @@
     }
     foot.innerHTML = ftrMain + ftrSym;
 
-    var cards = [];   // v10.1: 每卡先各存一格(v10.13 起八张), 最后按 CARD_ORDER 拼接(见函数末尾)
     // v10.0: 按"本轮扫描用的开关快照"判定占位卡(扫描后又改勾选不会拿旧数据当新结果显示)
     var scanCk = SCAN_CK || CARD_CK;
 
-    // v11.1(审查 ⑫): 八张卡各归一个函数 —— 原 690 行的 render 现在只剩 取数 / 顺序拼接 / 状态回填;
-    //   每个 renderCardXxx 只吃 (d, scanCk) 两个参数, 与拆分前完全等价(输出逐字节不变)。
-
-    // v11.39: 逐卡兜底 —— 原实现九张卡裸调用, 任一抛异常就整块 render 中断
-    //   ⇒ 九张卡一起空白, 用户只看到"面板没反应"。而 jsx 少回一个字段(旧版缓存 /
-    //   前置段扫描失败)就会命中: renderCardArtboard 直接读 d.artboards.length,
-    //   卡④读 d.images.linked, 卡⑨读 d.black.xxx —— 其余卡都有 `|| []` 兜底, 这几处没有。
-    function safeCard(fn, name) {
-      try { return fn(d, scanCk); } catch (e) {
+    // v12.67: 卡装配表(CARD_SPECS, 见 render 之上) —— 表里一行一张卡, 这里一次循环全铺。
+    //   门控也归口: 卡在设置里关掉就**连算都不算**(旧版是算完再判, 结果一样、更省)。
+    // v11.39 的逐卡兜底保持不变: 任一卡抛异常不许拖垮整页(旧 jsx 少回字段就会命中)。
+    function safeCard(sp, d, scanCk) {
+      if (!scanCk[sp.i]) return "";
+      try { return sp.f(d, scanCk); } catch (e) {
         var why = (e && e.message) ? e.message : String(e);
-        return card(name, "bad", "渲染异常",
+        return card(sp.t, "bad", "渲染异常",
           '<div class="dim">这一卡的数据不完整，渲染时出错 —— ' + esc(why) +
           "。其余卡片不受影响，可先看其它卡。</div>");
       }
     }
-    cards[0] = safeCard(renderCardArtboard, CK_NAMES[0]);
-    cards[1] = safeCard(renderCardHidden, CK_NAMES[1]);
-    cards[2] = safeCard(renderCardFont, CK_NAMES[2]);
-    // v11.63: 图片嵌入 + 图片分辨率 合并成一张「图片」卡
-    cards[3] = safeCard(renderCardImages, CK_NAMES[3]);
-    cards[4] = safeCard(renderCardInkStroke, CK_NAMES[4]);
-    cards[5] = safeCard(renderCardOverprint, CK_NAMES[5]);
-    cards[6] = safeCard(renderCardSwatch, CK_NAMES[6]);
-    cards[7] = safeCard(renderCardCleanup, CK_NAMES[7]);   // v11.16: 卡⑨「清理」；v11.63 起为第 8 张
-    cards[8] = safeCard(renderCardSpotTrap, CK_NAMES[8]);  // v11.87: 卡⑨「专色描边」
-    cards[9] = safeCard(renderCardSnapshot, CK_NAMES[9]);  // v11.90: 卡⑩「对照」
+    var cards = [];
+    for (var ci = 0; ci < CARD_SPECS.length; ci++) cards[ci] = safeCard(CARD_SPECS[ci], d, scanCk);
 
     // v10.1: 按 CARD_ORDER 拼接 —— 卡片上下顺序可在「设置」里拖动调整。
     //   ⚠ 只影响渲染顺序; 传给 jsx 的卡开关仍按固定卡序(ckArgs()+swArg()), 否则 c1..c9 会错位。
@@ -1603,11 +1619,9 @@
     // v5.0: 出血不足时右上角追加"出血不足"徽标(黄底),与色彩徽标并列
     var bleedChip = (bleedLevel === "warn" && badAbs.length > 0)
       ? chip("warn", "出血不足") : "";
-    return scanCk[0]
-      ? card("画板", c1Level, cmOk ? "CMYK" : "RGB",
-          '<table class="kv">' + abRows + "</table>" + bleedHtml + cmHtml,
-          cmOk ? "ok" : "bad", bleedChip)
-    : "";
+    return card("画板", c1Level, cmOk ? "CMYK" : "RGB",
+      '<table class="kv">' + abRows + "</table>" + bleedHtml + cmHtml,
+      cmOk ? "ok" : "bad", bleedChip);
   }
 
   function renderCardHidden(d, scanCk) {
@@ -1644,10 +1658,8 @@
     }
     // v5.20: 有隐藏内容时徽标转红(左边条维持黄色,仅徽标级别改 bad)
     // v11.66(P1/P2): "12 个" -> "隐藏 12 个"(原写法数字打头、没名词); ok 态 "无" -> "无隐藏"。
-    return scanCk[1] ? card("隐藏", hdLevel,
-      hdTotal > 0 ? "隐藏 " + hdTotal : "无隐藏",
-      hdHtml, hdTotal > 0 ? "bad" : "ok")
-    : "";
+    return card("隐藏", hdLevel, hdTotal > 0 ? "隐藏 " + hdTotal : "无隐藏",
+      hdHtml, hdTotal > 0 ? "bad" : "ok");
   }
 
   function renderCardFont(d, scanCk) {
@@ -1841,8 +1853,7 @@
     }
     // v11.41: 有未转曲文字或缺字体 → 正文给定位按钮 (pfLocate(3) 选中全部 TextFrame)
     // v12.20: 按钮已在上面插进正文(未转曲行 / 缺失字体行), 卡头不再挂 —— 这里不再算 fLoc。
-    return scanCk[2] ? card("字体", fLevel, fChip, fHtml, fChipLevel, missChip + tinyChip + ovsChip)
-    : "";
+    return card("字体", fLevel, fChip, fHtml, fChipLevel, missChip + tinyChip + ovsChip);
   }
 
   // v11.63(雪糕选 C): 「图片嵌入」+「图片分辨率」合并成一张「图片」卡(九卡 → 八卡)。
@@ -1976,7 +1987,7 @@
     }
     // v11.63: 卡头不再挂定位按钮 —— 两段各有一颗块内按钮(4 = 链接图 / 5 = 低清图),
     //   卡头再挂一颗只会让人分不清它选的是哪一边。
-    return scanCk[3] ? card("图片", iLevel, iChip, iHtml, null, iChip2) : "";
+    return card("图片", iLevel, iChip, iHtml, null, iChip2);
   }
 
   function renderCardInkStroke(d, scanCk) {
@@ -2125,7 +2136,7 @@
     }
     var bChip2 = bCand.length > 1 ? chip(bCand[1][0], bCand[1][1]) : "";
     // v9.4: 叠印已独立成卡(下一张),这里不再挂 extraChip,标题也去掉"叠印"二字
-    return scanCk[4] ? card("油墨 · 描边", bLevel, bChip, bHtml, null, bChip2) : "";
+    return card("油墨 · 描边", bLevel, bChip, bHtml, null, bChip2);
   }
 
   function renderCardOverprint(d, scanCk) {
@@ -2286,9 +2297,8 @@
       .replace('<div class="card">', '<div class="card ovp-legacy">');
     var tieredCard = card("叠印 · 分级版", tLevel, tChip, tHtml, null, "")
       .replace('<div class="card">', '<div class="card ovp-tiered">');
-    return scanCk[5]
-      ? '<div class="ovp-dual" id="ovpDual" data-m="' + ovpMode + '">' + legacyCard + tieredCard + "</div>"
-    : "";
+    // ⚠ 叠印两版共用一个外壳(.ovp-dual), 按 data-m 只显一张 —— 表里的门控只管"整卡在不在"
+    return '<div class="ovp-dual" id="ovpDual" data-m="' + ovpMode + '">' + legacyCard + tieredCard + "</div>";
   }
 
   function renderCardSwatch(d, scanCk) {
@@ -2307,11 +2317,9 @@
     if (pt) { sAnyData = true; sUnusedPt = pt.unused || 0; }
     // v11.39: 颜色采集失败 ⇒ 整卡改"统计失败"态。
     if (sw && sw.usedFailed) {
-      return scanCk[6]
-        ? card("色板", "warn", "统计失败",
-            '<span class="dim">颜色采集失败，本轮色板、渐变、图案统计不可信，已整体跳过。' +
-            "可先点「开始检查」重试。</span>")
-      : "";
+      return card("色板", "warn", "统计失败",
+        '<span class="dim">颜色采集失败，本轮色板、渐变、图案统计不可信，已整体跳过。' +
+        "可先点「开始检查」重试。</span>");
     }
     var sUnusedTotal = sUnusedSw + sUnusedGd + sUnusedPt;
     if (sAnyData) {
@@ -2356,9 +2364,7 @@
       sChip = "未检查";
       sLevel = "warn";
     }
-    return scanCk[6]
-      ? card("色板", sLevel, sChip, sHtml)
-    : "";
+    return card("色板", sLevel, sChip, sHtml);
   }
 
   // v11.16(雪糕 审查 ⑫ 同款拆分): 从 render 拆出的第 9 张卡 —— 清理。
@@ -2409,9 +2415,7 @@
     }
     // v11.41: 有命中 → 卡头定位按钮 (pfLocate(9) 选中游离点/未上色/空文本，口径同 pfJunkEach)
     // v12.20: 按钮已移进上面那行统计的末尾, 卡头不再挂。
-    return scanCk[7]
-      ? card("清理", cLevel, cChip, cHtml, cChipLevel, "")
-    : "";
+    return card("清理", cLevel, cChip, cHtml, cChipLevel, "");
   }
 
   // ===== 9. 专色描边(手工陷印) =====
@@ -2524,7 +2528,7 @@
       tChip = "未检查";
       tLevel = "warn";
     }
-    return scanCk[8] ? card("专色描边", tLevel, tChip, tHtml, null, null, tTip) : "";
+    return card("专色描边", tLevel, tChip, tHtml, null, null, tTip);
   }
 
   // ===== v11.90: 卡⑩「对照」=====
@@ -2604,7 +2608,7 @@
         opRow() +
         '<div class="action-row"><button class="btn-action" id="btnSnap" data-old="0">建立处理前对照</button></div>';
     }
-    return scanCk[9] ? card("对照", sLevel, sChip, sHtml) : "";
+    return card("对照", sLevel, sChip, sHtml);
   }
 
   // ---------- 执行 JSX 操作并刷新 ----------

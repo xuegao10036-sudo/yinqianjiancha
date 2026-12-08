@@ -539,7 +539,12 @@ label.chk input[type="checkbox"] {
    ⚠ vertical-align 必须写 0(实测, 别凭感觉写负值): 16px 盒子默认按 baseline 摆,
      底部落在文字基线上 ⇒ 视觉略偏高。曾写 -3px 想把中心压下来, 结果按钮中心
      反而低于行盒中心 2.75px, 且把 .ink-block 的行盒从 20 撑到 21.5(每块标题都变高)。
-   ⚠ 按钮是 .row-t 的**兄弟**, 不是子元素(v11.54) —— 见下一条 .ink-block .row-t。 */
+   ⚠ 按钮是 .row-t 的**兄弟**, 不是子元素(v11.54) —— 见下一条 .ink-block .row-t。
+   v12.73(雪糕: "选择按钮现在感觉没上下居中, 有点偏上"): .ink-block 是 flex + align-items:baseline,
+   .ink-loc 是 flex item ⇒ 它的基线就是**盒子底边**, 底边压在文字基线上, 12px 的图标自然显得偏高。
+   ⚠ 只能改**视觉**, 不能改布局: 给 .ink-loc 加 position:relative + top:1px 纯平移, 行盒/基线
+     一个不变(不会重演当年 vertical-align:-3px 把行盒从 20 撑到 21.5 的坑)。vertical-align:0 保留
+     原样, 回归仍钉着它。要再调只动这个 top, 1px 一档。 */
 .ink-loc {
   width: 16px;
   height: 16px;
@@ -554,6 +559,8 @@ label.chk input[type="checkbox"] {
   color: #9c9c9c;
   cursor: pointer;
   vertical-align: 0;
+  position: relative;
+  top: 1px;
 }
 /* v11.65(雪糕): hover 只提亮, 不铺圆圈底色。v12.20 起这是**全站唯一**的定位按钮(卡头那颗已删)。 */
 .ink-loc:hover { color: #ffffff; }

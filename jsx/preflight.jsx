@@ -60,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.65";
+var PF_BUILD = "12.73";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -849,6 +849,60 @@ function pfTxInvLayer(ly, depth) {
   } catch (eL) { inv.cut = true; }
 }
 
+
+// ============================================================
+// v12.66: 色板用色的**主遍历清单** —— 与 PF_TX_INV(清理)同一套思路:
+//   主遍历每见一个对象就记个引用(零额外属性读, typename 本来就要读);
+//   主遍历剪掉的隐藏子树在剪枝点显式补记(pfSwInvDeep / pfSwInvLayer)。
+//   清单攒完交给 pfUsedColorKeys 消费: 它不再自己走一遍树。
+//   ⚠ 与清理清单三点**故意不同**, 别图省事合并成同一张表:
+//     ① 符号**定义源**里的对象要收(色板必须保住定义源引用的颜色) —— 清理那边明确不收;
+//     ② GroupItem 自身也要记(组本身可能带填充/描边), 清理那边组只是容器;
+//     ③ 文本帧只记引用不在此采色 —— 字符区间仍由 doc.textFrames 那趟统一采(v12.64 结论)。
+//   只要有一处读不到 / 深度超限 / 清单触顶 ⇒ cut=true ⇒ pfUsedColorKeys 退回自己走树。
+// ============================================================
+var PF_SW_INV = null;
+var PF_SW_CAP = 200000;
+function pfSwInvStart() { PF_SW_INV = { items: [], cut: false, ok: false }; }
+function pfSwInvAdd(tn, it) {
+  var inv = PF_SW_INV;
+  if (!inv) return;
+  var arr = inv.items;
+  if (arr.length >= PF_SW_CAP) { inv.cut = true; return; }
+  arr.push(it);
+}
+// 隐藏子树补记: 容器内**所有**对象(组要下钻且自身留名; 不判可见性 —— 整支本来就藏着)
+//   must=true : 调用方确定这是必须枚举的容器(隐藏组/隐藏图层) ⇒ 读不出子项就置 cut
+//   must=false: 顺带试一下(隐藏的栅格/网格/文字没有 pageItems) ⇒ 读不到就跳过
+function pfSwInvDeep(container, depth, must) {
+  var inv = PF_SW_INV;
+  if (!inv) return;
+  if (depth > PF_MAX_DEPTH) { if (must) inv.cut = true; return; }
+  var items = null, lim = 0;
+  try { items = container.pageItems; } catch (e1) { if (must) inv.cut = true; return; }
+  if (!items) return;
+  try { lim = items.length; } catch (e1b) { if (must) inv.cut = true; return; }
+  for (var i = 0; i < lim; i++) {
+    var it = items[i], tn = "";
+    try { tn = it.typename; } catch (e2) { if (must) inv.cut = true; continue; }
+    pfSwInvAdd(tn, it);
+    // 组要下钻(组内对象各自留名); 复合路径的组件不在这里收 —— 消费端统一补(pathItems)
+    if (tn === "GroupItem") pfSwInvDeep(it, depth + 1, true);
+  }
+}
+// 隐藏图层整支补记(含其下所有子图层; 对照层跳过 —— 与 walkLayer 口径一致)
+function pfSwInvLayer(ly, depth) {
+  var inv = PF_SW_INV;
+  if (!inv) return;
+  if (depth > PF_MAX_DEPTH) { inv.cut = true; return; }
+  try { if (pfIsAuxLayer(ly)) return; } catch (eA) {}
+  pfSwInvDeep(ly, 0, true);
+  try {
+    var subs = ly.layers, lim = subs.length;
+    for (var i = 0; i < lim; i++) pfSwInvLayer(subs[i], depth + 1);
+  } catch (eL) { inv.cut = true; }
+}
+
 function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
   var res = { ok: false };
   // v11.100: 分段计时 —— 只有先量准, 才知道"卡好几分钟"卡在哪一段。
@@ -1003,36 +1057,11 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
 
     // ---------- 2a. 色板(未使用色板统计) ----------
     //   ⚠ 这里只统计**不修改** —— 真正删除走 pfClearUnusedSwatches()(按钮触发)。
-    var swatchInfo = null;
-    if (CK.sw) {
-      // 同卡附带"未使用渐变/未使用图案"统计 —— v10.28: pfUsedColorKeys 只调一次,
-      //   结果同时喂给 pfSwatchScan(usedPre)/渐变/图案/颜色组, 消除同轮双调(审计疑似2)。
-      var usedOnce = null, usedFailed = false;
-      try {
-        usedOnce = pfUsedColorKeys(doc);
-        if (!usedOnce || usedOnce.incomplete) usedFailed = true;
-      } catch (eUO) { usedOnce = null; usedFailed = true; }
-      swatchInfo = pfSwatchScan(doc, usedOnce);
-      // v11.39: 采集失败要说出来。原来 usedOnce=null 时 pfSwatchScan / 渐变 / 图案
-      //   各自**再跑一遍**全文档遍历, 再失败就各自 catch 成 {0,0,0} —— 卡⑧ 显示"0 个色板 /
-      //   没有未使用渐变", 和"文档真的很干净"完全同形, 用户无从分辨。挂一个失败位给前端换文案。
-      if (usedFailed && swatchInfo) swatchInfo.usedFailed = true;
-      res.swatch = swatchInfo;
-      // 采集失败时不再跑渐变/图案 —— 它们只会再失败两次、再各自兜成 0, 纯浪费一次全文档遍历
-      if (!usedFailed) {
-        res.gradient = pfGradientScan(doc, usedOnce);
-        res.pattern = pfPatternScan(doc, usedOnce);
-        // v11.56: 任一类统计局部失败都让卡⑧进入"统计失败", 不能只报另外两类的绿字。
-        if ((res.gradient && res.gradient.usedFailed) ||
-            (res.pattern && res.pattern.usedFailed)) {
-          swatchInfo.usedFailed = true;
-        }
-      }
-      // 颜色组统计(读不到 swatchGroups 时 supported=false, 前端自动隐藏该行)
-      //   v11.1(审查 ⑦): 不再传 usedOnce —— 该入参在函数内从未使用。
-      res.swatchGroup = pfSwatchGroupScan(doc);
-    }
-    mark("色板");
+    // ---------- 2a. 色板(未使用色板统计) ----------
+    //   v12.66: **整段搬走** —— 原来它在这里自己走一遍全树(walkLayers + doc.textFrames)。
+    //     现在改由主遍历顺手收色(见 PF_SW_INV), 消费在 mark("遍历") 之后。
+    //   ⚠ 显示口径不变: 仍然是"这份文档里到底用了哪些色", 只是采集时机挪了。
+    var swatchInfo = null;   // 真正赋值见「遍历」之后那段
 
     // ---------- 2a2. 清理(游离点 / 未上色 / 空文本) ----------
     //   ⚠ 扫描与删除共用 pfJunkEach 同一套判定, 避免"报 N 删 M"。
@@ -1135,14 +1164,23 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // 按阈值归类,并记录样本(v5.6/B2: 文字/路径各自独立)
     function inkBucket(stat, cls, name, where) {
       if (cls.total >= 0) {
-        var rec = { name: name || "", where: where || "填充", desc: cls.desc, total: cls.total };
-        var scKey = cls.desc + "|" + rec.where + "|" + rec.name;
-        if (cls.total > INK_WARN) {
-          stat.bad++;
-          pfSampleAddTop(stat.badSamples, rec, scKey, SAMPLE_CAP, "total", -1);
-        } else if (cls.total >= INK_OK) {
-          stat.warn++;
-          pfSampleAddTop(stat.warnSamples, rec, scKey, SAMPLE_CAP, "total", -1);
+        // v12.68(性能): name 只有**超标 / 偏重**两个分支才用得到(样本名 + 去重键), 油墨正常
+        //   的对象走 stat.ok++ 一个字都不需要 ⇒ 改成惰性: name 可以是函数, 真要时才调。
+        //   调用点因此省掉"每个对象一次 it.name / it.contents 跨桥读"(v12.63 是 3 读→1 读,
+        //   这次把剩下那 1 读也收成"命中才读")。
+        //   ⚠ rec / scKey 只是**推迟**到同一分支内构造 —— 计数、样本内容、去重键逐字不变;
+        //     bad / warn / ok 三条出口的判据与顺序一个字没动。
+        if (cls.total > INK_WARN || cls.total >= INK_OK) {
+          var nmV = (typeof name === "function") ? name() : (name || "");
+          var rec = { name: nmV, where: where || "填充", desc: cls.desc, total: cls.total };
+          var scKey = cls.desc + "|" + rec.where + "|" + rec.name;
+          if (cls.total > INK_WARN) {
+            stat.bad++;
+            pfSampleAddTop(stat.badSamples, rec, scKey, SAMPLE_CAP, "total", -1);
+          } else {
+            stat.warn++;
+            pfSampleAddTop(stat.warnSamples, rec, scKey, SAMPLE_CAP, "total", -1);
+          }
         } else {
           stat.ok++;
         }
@@ -1197,7 +1235,11 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     function scanPathInk(pi, owner) {
       if (!CK.ik && !CK.ov) return; // v10.0: 卡⑥⑦都关 ⇒ 整个路径油墨扫描跳过(一个属性都不读)
       var bp = black.path;
-      var nm = pfObjName(pi);
+      // v12.68(性能): 对象名惰性 —— 油墨正常(占绝大多数)的路径一次 it.name 都不读;
+      //   只有超标 / 偏重 / 极浅 / 细描边 / 叠印命中的对象才付这一次跨桥读。
+      //   取值与 pfObjName 逐字一致(首次求值后记忆, 同一对象读一次)。
+      var nm = null;
+      function nmOf() { if (nm === null) nm = pfObjName(pi); return nm; }
       // v11.82: 入缓存 / 判锁定的**本体**。复合路径调用点传进来的是 pathItems[0]（只用于判色），
       //   本体必须用它自己 ⇒ 下面 pfOvpAdd 的第 5 参一律传 ownRef，不能传 pi。
       //   ⚠ 不这么改的后果: 卡⑦ 池子里进的是组件, 定位时塞进 doc.selection 会崩(v11.48 同类雷)。
@@ -1235,12 +1277,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         //   （total > INK_WARN 记超标；INK_OK ≤ total ≤ INK_WARN 记偏重；light 非空记极浅）。
         //   一个对象的填充与描边都命中同一块时只记一次 ⇒ 入池时天然不重复。
         if (rfc) {
-          inkBucket(bp, rfc, nm, "填充");
+          inkBucket(bp, rfc, nmOf, "填充");
           if (rfc.total >= 0) { if (rfc.total > INK_WARN) lcO = true; else if (rfc.total >= INK_OK) lcH = true; }
           if (rfc.light) lcL = true;
         }
         if (rsc) {
-          inkBucket(bp, rsc, nm, "描边");
+          inkBucket(bp, rsc, nmOf, "描边");
           if (rsc.total >= 0) { if (rsc.total > INK_WARN) lcO = true; else if (rsc.total >= INK_OK) lcH = true; }
           if (rsc.light) lcL = true;
         }
@@ -1259,7 +1301,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           if (pfOvpFill(pi)) {
             if (!fc) { try { fc = pi.fillColor; } catch (e1b) {} } // v10.11: ⑥关时命中才补读
             fc = pfColorSnap(fc);   // v12.61
-            pfOvpAdd("path", "填充", fc, nm, ownRef);
+            pfOvpAdd("path", "填充", fc, nmOf(), ownRef);
           } else if (fld) {
             if (!fc) { try { fc = pi.fillColor; } catch (e1c) {} }
             fc = pfColorSnap(fc);   // v12.61
@@ -1270,7 +1312,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           if (pfOvpStroke(pi)) {
             if (!sc) { try { sc = pi.strokeColor; } catch (e2b) {} } // v10.11: 原 scO 补读改为统一兜底
             sc = pfColorSnap(sc);   // v12.61
-            pfOvpAdd("path", "描边", sc, nm, ownRef);
+            pfOvpAdd("path", "描边", sc, nmOf(), ownRef);
           } else if (stk) {
             if (!sc) { try { sc = pi.strokeColor; } catch (e2c) {} }
             sc = pfColorSnap(sc);   // v12.61
@@ -1286,7 +1328,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             bp.thin++;
             lcT = true;   // v11.81: 同上，只是布尔累加
             var swR = Math.round(swMm * 100) / 100;
-            pfSampleAdd(bp.thinSamples, { mm: swR, name: nm }, String(swR), SAMPLE_CAP);
+            pfSampleAdd(bp.thinSamples, { mm: swR, name: nmOf() }, String(swR), SAMPLE_CAP);
           }
         }
       } catch (e6) {} }
@@ -1295,12 +1337,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         if (rfc && rfc.light) {
           black.light.count++;
           pfSampleAdd(black.light.samples,
-            { src: "path", where: "填充", desc: rfc.light, name: nm }, rfc.light + "|填充|" + nm + "|path", SAMPLE_CAP);
+            { src: "path", where: "填充", desc: rfc.light, name: nmOf() }, rfc.light + "|填充|" + nmOf() + "|path", SAMPLE_CAP);
         }
         if (rsc && rsc.light) {
           black.light.count++;
           pfSampleAdd(black.light.samples,
-            { src: "path", where: "描边", desc: rsc.light, name: nm }, rsc.light + "|描边|" + nm + "|path", SAMPLE_CAP);
+            { src: "path", where: "描边", desc: rsc.light, name: nmOf() }, rsc.light + "|描边|" + nmOf() + "|path", SAMPLE_CAP);
         }
       } catch (e7) {} }
       // v11.81: 卡⑥ 入缓存。这里用裸 push 而非 pfLocPush ——
@@ -1467,14 +1509,17 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // 单个对象: 按 typename 分派(可见性已由 walkLayer 的图层过滤保证,
     // 无需再传 vis 标志 —— v4.8 清理死参数)
     function visitItem(it, depth, skipBleed) {
-      if (depth > PF_MAX_DEPTH) return; // 防异常深嵌套导致栈溢出(超过深度放弃下钻)
+      // v12.66: 深度超限 ⇒ 色板清单不完整(旧 collectItem 在同处 markIncomplete) ⇒ 置 cut 走回退
+      if (depth > PF_MAX_DEPTH) { if (PF_SW_INV) PF_SW_INV.cut = true; return; }
       var tn = "";
       // v10.46: typename 都读不到时**不敢断言无隐藏** —— 与其余读取失败点
       //   (walkLayer 的 eLv/eLs/eLi、组的 eGk)一并置 sawHidden=true 同口径。
       //   漏置的后果: CK.ft 开时整段隐藏文字补扫被跳过, 而隐藏文字扫描本不依赖树遍历成功。
-      try { tn = it.typename; } catch (eT) { sawHidden = true; return; }
+      try { tn = it.typename; } catch (eT) { sawHidden = true; if (PF_SW_INV) PF_SW_INV.cut = true; return; }
       // v12.60: 清理候选清单 —— 零额外属性读(typename 本来就要读), 在一切 return 之前记上
       if (PF_TX_INV) pfTxInvAdd(tn, it);
+      // v12.66: 色板清单 —— 同样在一切 return 之前记上(含隐藏对象、含后续被配额拦掉的对象)
+      if (PF_SW_INV) pfSwInvAdd(tn, it);
 
       // 组: 隐藏组整棵子树跳过;可见组继续下钻
       if (tn === "GroupItem") {
@@ -1490,6 +1535,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           if (PF_LOC_SCAN) pfLocHidGather(it, 0);
           // v12.60: 隐藏组整支也是清理候选的来源之一(主遍历在这里 return, 不会下钻)
           if (PF_TX_INV) { try { pfTxInvDeep(it, 0, true); } catch (eTx2) { PF_TX_INV.cut = true; } }
+          if (PF_SW_INV) { try { pfSwInvDeep(it, 0, true); } catch (eSwG) { PF_SW_INV.cut = true; } }
           return;
         }
         // v8.6: 组级出血测量改为"只在子项读不出来时兜底" —— 原来无条件先测一次, 而组的
@@ -1530,6 +1576,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           for (var k = 0; k < kLim; k++) visitItem(kids[k], depth + 1, childSkip);
         } catch (eGk) {
           sawHidden = true;   // v8.1: 组内读不到 ⇒ 不敢断言"无隐藏"
+          if (PF_SW_INV) PF_SW_INV.cut = true;
           if (!childSkip) bleedOf(it, false); // v5.25 兜底;v10.0 已剪枝的组 bounds 必在画板内,无需兜底
         }
         return;
@@ -1555,6 +1602,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         // v12.60: 隐藏对象自己已由上面的 pfTxInvAdd 记过; 万一它是容器(符号/网格)再补一次
         //   内部扫描 —— 符号定义源不计(见铁律①)。
         if (PF_TX_INV && tn !== "SymbolItem") { try { pfTxInvDeep(it, 0, false); } catch (eTx3) {} }
+        // v12.66: 符号实例的定义源由消费端下钻(那里才带 inSym), 这里只补容器内的对象
+        if (PF_SW_INV && tn !== "SymbolItem") { try { pfSwInvDeep(it, 0, false); } catch (eSwO) {} }
         if (CK.hd) {        // v10.0: 卡②关 ⇒ 不计数(hidden 判定保留: 隐藏内容不参与一切印刷检查)
           if (underQuota(cat)) hidden.itemCount++;
           else hidden.truncated = true; // v5.6/B1: 超配额也必须挂截断标记,否则隐藏数被低估且界面无提示
@@ -1641,7 +1690,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             fcTx = pfColorSnap(fcTx);   // v12.61
             try { rtx = pfInkLightBoth(fcTx); } catch (eTi) { rtx = { total: -1, type: "mixed", desc: "混合颜色" }; }
           }
-          if (rtx) inkBucket(black.text, rtx, getSnip(), "填充");
+          // v12.68(性能): 传函数引用而不是值 —— 油墨正常的帧一次 contents 都不读(见 inkBucket)。
+          if (rtx) inkBucket(black.text, rtx, getSnip, "填充");
           // v11.91: 四色黑(文字侧填充)
           if (fcTx && pfRichBlackChk(fcTx)) black.richBlack.count++;
           // v12.12(雪糕: "文字描边也判断可以么"): 文字描边同判。
@@ -1830,11 +1880,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       //   放在**最前面**(连 hidden 分支都不进): 对照层不计入"隐藏图层"统计。
       if (pfIsAuxLayer(ly)) return;
       var hLayer = false;
-      try { hLayer = (ly.visible === false); } catch (eLv) { sawHidden = true; return; }
+      try { hLayer = (ly.visible === false); } catch (eLv) { sawHidden = true; if (PF_SW_INV) PF_SW_INV.cut = true; return; }
       if (hLayer) {
         sawHidden = true;
         // v12.60: 隐藏层的对象主遍历一个都不读, 但清理卡要算它们 ⇒ 只在本卡开时补记引用
         if (PF_TX_INV) { try { pfTxInvLayer(ly, 0); } catch (eTx1) { PF_TX_INV.cut = true; } }
+        if (PF_SW_INV) { try { pfSwInvLayer(ly, 0); } catch (eSwL) { PF_SW_INV.cut = true; } }
         // v10.0: 卡②关 ⇒ 不计 hidden(与旧 checkLayerVisible 的 CK.hd 门控一致)
         if (CK.hd) tallyHiddenLayer(ly);
         // ⚠ 旧 checkLayerVisible 是"逐层独立判" —— 隐藏层**下面**的子层照样会被访问,
@@ -1855,12 +1906,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         var subs = ly.layers;
         var sLim = subs.length; // v10.0: 长度外提
         for (var si = 0; si < sLim; si++) walkLayer(subs[si], depth + 1);
-      } catch (eLs) { sawHidden = true; }   // v8.1: 子图层读不到 ⇒ 不敢断言"无隐藏"
+      } catch (eLs) { sawHidden = true; if (PF_SW_INV) PF_SW_INV.cut = true; }   // v8.1: 子图层读不到 ⇒ 不敢断言"无隐藏"
       try {
         var items = ly.pageItems;
         var iLim = items.length; // v10.0: 长度外提
         for (var ii = 0; ii < iLim; ii++) visitItem(items[ii], 0);
-      } catch (eLi) { sawHidden = true; }   // v8.1: 对象列表读不到 ⇒ 同上
+      } catch (eLi) { sawHidden = true; if (PF_SW_INV) PF_SW_INV.cut = true; }   // v8.1: 对象列表读不到 ⇒ 同上
     }
 
     // v10.32: 隐藏层子树专用下探 —— 只统计隐藏层、**不遍历对象、不做任何检查**
@@ -1878,15 +1929,51 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         for (var hsi = 0; hsi < hsLim; hsi++) walkLayerHidden(hs[hsi], depth + 1);
       } catch (eLs2) {}
     }
+    // v12.66: 色板清单与本轮遍历同生共死 —— 只有卡⑧ 开着才采(关掉时零成本)
+    if (CK.sw) pfSwInvStart();
     try {
       var topLayers = doc.layers;
       var tLim = topLayers.length; // v10.0: 长度外提
       for (var liW = 0; liW < tLim; liW++) walkLayer(topLayers[liW], 0);
-    } catch (eW) { sawHidden = true; }      // v8.1: 顶层图层读不到 ⇒ 同上
+    } catch (eW) { sawHidden = true; if (PF_SW_INV) PF_SW_INV.cut = true; }      // v8.1: 顶层图层读不到 ⇒ 同上(v12.66: 清单也不完整)
 
     mark("遍历");   // 主扫描(字体/油墨/图片/出血/清理候选清单都在这一趟里)
     // v12.60: 清单采集完成 —— 只要中途没发生读不到/深度超限, 就把它交给清理卡用
     if (PF_TX_INV) PF_TX_INV.ok = !PF_TX_INV.cut;
+    // v12.66: 色板清单同样"中途没出事才算完整" —— cut 的判定与 pfUsedColorKeys 内部回退一致
+    if (PF_SW_INV) PF_SW_INV.ok = !PF_SW_INV.cut;
+    // ---------- 2a(迁移). 色板: 用主遍历清单, 不再自己走树 ----------
+    if (CK.sw) {
+      // 同卡附带"未使用渐变/未使用图案"统计 —— v10.28: pfUsedColorKeys 只调一次,
+      //   结果同时喂给 pfSwatchScan(usedPre)/渐变/图案/颜色组, 消除同轮双调(审计疑似2)。
+      var usedOnce = null, usedFailed = false;
+      try {
+        // v12.66: 用主遍历清单(PF_SW_INV) —— 清单不完整时函数内部自己回退走树
+        usedOnce = pfUsedColorKeys(doc, PF_SW_INV);
+        if (!usedOnce || usedOnce.incomplete) usedFailed = true;
+      } catch (eUO) { usedOnce = null; usedFailed = true; }
+      swatchInfo = pfSwatchScan(doc, usedOnce);
+      // v11.39: 采集失败要说出来。原来 usedOnce=null 时 pfSwatchScan / 渐变 / 图案
+      //   各自**再跑一遍**全文档遍历, 再失败就各自 catch 成 {0,0,0} —— 卡⑧ 显示"0 个色板 /
+      //   没有未使用渐变", 和"文档真的很干净"完全同形, 用户无从分辨。挂一个失败位给前端换文案。
+      if (usedFailed && swatchInfo) swatchInfo.usedFailed = true;
+      res.swatch = swatchInfo;
+      // 采集失败时不再跑渐变/图案 —— 它们只会再失败两次、再各自兜成 0, 纯浪费一次全文档遍历
+      if (!usedFailed) {
+        res.gradient = pfGradientScan(doc, usedOnce);
+        res.pattern = pfPatternScan(doc, usedOnce);
+        // v11.56: 任一类统计局部失败都让卡⑧进入"统计失败", 不能只报另外两类的绿字。
+        if ((res.gradient && res.gradient.usedFailed) ||
+            (res.pattern && res.pattern.usedFailed)) {
+          swatchInfo.usedFailed = true;
+        }
+      }
+      // 颜色组统计(读不到 swatchGroups 时 supported=false, 前端自动隐藏该行)
+      //   v11.1(审查 ⑦): 不再传 usedOnce —— 该入参在函数内从未使用。
+      res.swatchGroup = pfSwatchGroupScan(doc);
+    }
+    mark("色板");
+    PF_SW_INV = null;   // 用完即弃 —— 绝不让本轮清单漏到下一次删除/下一轮检查
     // ---------- 2a2(迁移). 清理: 在清单上跑判定, 不再自己走树 ----------
     if (CK.tx) {
       res.cleanup = pfCleanupScan(doc, PF_LOC_SCAN ? PF_LOC_SCAN.c9 : null, PF_TX_INV);
@@ -2184,7 +2271,10 @@ function pfSwatchUsed(sw, usedNames, usedColors, usedParts) {
 //   返回 { names: {key:1}, colors: [颜色对象...] }
 //     ⚠ 旧 v0.2 把图案"整类按在用放行"是**保守兜底**(当时图案内部色无法可靠遍历);
 //       本次改为**精确认定** —— 只有真正被对象引用的图案才算在用, 未被引用者可删。
-function pfUsedColorKeys(doc) {
+// v12.66: 第 2 参 inv = 主遍历清单; 缺省/不完整时自己走树(与旧行为逐字相同)。
+//   ⚠ 动作侧(pfClearUnusedSwatches / 渐变 / 图案)仍传单参 —— 那些是用户点击时的独立调用,
+//     中途可能改过文档, 绝不能用上一轮检查的快照(与 pfCleanup 同一条铁律)。
+function pfUsedColorKeys(doc, inv) {
   var names = {};      // 专色名(SPOTNAME:) / 图案引用(PATT:) / 渐变引用(GRAD:)
   var colors = [];     // 印刷色对象列表(容差匹配用)
   // v12.61: 与 colors **等长**的预分解结果(采集时顺手算好, 零额外跨桥读) ——
@@ -2311,6 +2401,26 @@ function pfUsedColorKeys(doc) {
 
   // 逐对象收色: 覆盖 PathItem / CompoundPathItem / GroupItem / RasterItem / PlacedItem
   // v12.64: 第 4 参 inSym = 本对象是否在**符号定义源**里(只有那里 ② 那趟看不到, 见下方注释)
+  // v12.66: "只读对象自身"的取色 —— 递归趟(collectItem)与清单消费共用同一份,
+  //   保证两条路的取色语义逐字相同(等价性测试能对上账的前提)。
+  function colorOfItem(it, tn) {
+    // v11.1: 这些类型理论上都带填充/描边; 只有它们读取失败才算"采集不完整",
+    //   避免插件对象等本来就没有颜色属性的类型把删除动作永久锁死。
+    var colorCapable = (tn === "PathItem" || tn === "CompoundPathItem" || tn === "GroupItem" ||
+                        tn === "RasterItem" || tn === "PlacedItem" || tn === "TextFrame" ||
+                        tn === "MeshItem");
+    // 填充 / 描边(这些属性对 Path/CompoundPath/Group/Raster/Placed 大多可用)
+    var cFill = null, cStrk = null;
+    try { cFill = it.fillColor; } catch (eF0) { cFill = null; if (colorCapable) markIncomplete(); }
+    try { cStrk = it.strokeColor; } catch (eS0) { cStrk = null; if (colorCapable) markIncomplete(); }
+    try { if (it.filled !== false) mark(cFill); } catch (e1) { if (colorCapable) markIncomplete(); }
+    try { if (it.stroked === true) mark(cStrk); } catch (e2) { if (colorCapable) markIncomplete(); }
+    // v0.5: 图案填充的"图案"句柄有时只能从 fillColor.pattern 读 —— 已在 mark() 内处理;
+    //   另补一层 .pattern 直读(个别对象 filled 标志不可靠时兜底)
+    try { if (cFill && cFill.typename === "PatternColor") markPattRef(cFill.pattern); } catch (eP1) {}
+    try { if (cStrk && cStrk.typename === "PatternColor") markPattRef(cStrk.pattern); } catch (eP2) {}
+  }
+
   function collectItem(it, depth, countTop, inSym) {
     // v10.60: 深度上限 20 -> 64, 与主扫描(visitItem / walkLayer / walkLayerHidden)
     //   同档。旧值 20 会让"第 21 层以上组内的颜色"登记不到 ⇒ 仍在用的色板可能被判
@@ -2318,20 +2428,10 @@ function pfUsedColorKeys(doc) {
     if (depth > PF_MAX_DEPTH) { markIncomplete(); return; }
     var tn = "";
     try { tn = it.typename; } catch (eT) { markIncomplete(); return; }
-    // v11.1: 这些类型理论上都带填充/描边; 只有它们读取失败才算"采集不完整",
-    //   避免插件对象等本来就没有颜色属性的类型把删除动作永久锁死。
-    var colorCapable = (tn === "PathItem" || tn === "CompoundPathItem" || tn === "GroupItem" ||
-                        tn === "RasterItem" || tn === "PlacedItem" || tn === "TextFrame" ||
-                        tn === "MeshItem");
     // v0.5.2: 只统计"顶层"对象(画板/图层直接持有的), 子层下钻不重复计数
     if (countTop) objCount++;
 
-    // 填充 / 描边(这些属性对 Path/CompoundPath/Group/Raster/Placed 大多可用)
-    var cFill = null, cStrk = null;
-    try { cFill = it.fillColor; } catch (eF0) { cFill = null; if (colorCapable) markIncomplete(); }
-    try { cStrk = it.strokeColor; } catch (eS0) { cStrk = null; if (colorCapable) markIncomplete(); }
-    try { if (it.filled !== false) mark(cFill); } catch (e1) { if (colorCapable) markIncomplete(); }
-    try { if (it.stroked === true) mark(cStrk); } catch (e2) { if (colorCapable) markIncomplete(); }
+    colorOfItem(it, tn);   // 填充 / 描边 / 图案兜底(v12.66 抽成共用件)
     // v11.56: 符号定义源/组内的文字也要按字符区间采色。
     // v12.64(性能): 但**普通文本帧只走 ② 那一趟就够了** —— doc.textFrames 是文档级扁平表,
     //   ② 已经把每一个帧(含组内嵌套、含隐藏)都过一遍;这里再采一次等于同一帧的 textRanges
@@ -2341,11 +2441,6 @@ function pfUsedColorKeys(doc) {
     //     故递归进 SymbolItem 时置 inSym, 组/复合路径往下原样传。
     //   ⚠ 帧自身的 fillColor/strokeColor 与 pattern 兜底仍在下面照常做(两边取并集, 结果不变)。
     if (tn === "TextFrame" && inSym === true) collectTextColors(it);
-
-    // v0.5: 图案填充的"图案"句柄有时只能从 fillColor.pattern 读 —— 已在 mark() 内处理;
-    //   另补一层 .pattern 直读(个别对象 filled 标志不可靠时兜底)
-    try { if (cFill && cFill.typename === "PatternColor") markPattRef(cFill.pattern); } catch (eP1) {}
-    try { if (cStrk && cStrk.typename === "PatternColor") markPattRef(cStrk.pattern); } catch (eP2) {}
 
     // 下钻子对象
     try {
@@ -2389,7 +2484,40 @@ function pfUsedColorKeys(doc) {
       catch (eL2) { markIncomplete(); }
     }
   }
-  walkLayers(doc.layers, 0);
+  // v12.66: 清单是**平表**(主遍历已下钻过), 所以这里只读"对象自身"的填充/描边, 不再递归
+  //   —— 递归会造成同一对象读两遍。两处必须补下钻的例外:
+  //     ① CompoundPathItem 的组件(pathItems): 主遍历不读, 而旧实现逐个组件采色 ⇒ 这里补;
+  //     ② SymbolItem 的定义源: main 不下钻, 且唯一下钻点在这里带 inSym=true,
+  //        定义源里的文本帧才会走"字符区间采色"(v11.56 的原始动机)。
+  //   ⚠ 文本帧整类跳过 —— 字符区间仍由下面 ② doc.textFrames 那趟统一采(v12.64 的结论)。
+  if (inv && inv.ok && inv.items) {
+    var list = inv.items, ln = list.length;
+    for (var li = 0; li < ln; li++) {
+      var lo = list[li], ltn = "";
+      try { ltn = lo.typename; } catch (eLT) { markIncomplete(); continue; }
+      if (ltn === "TextFrame") continue;
+      colorOfItem(lo, ltn);
+      if (ltn === "CompoundPathItem") {
+        try {
+          var lc = lo.pathItems, lcl = lc.length;
+          for (var lci = 0; lci < lcl; lci++) collectItem(lc[lci], 1, false, false);
+        } catch (eLC) { markIncomplete(); }
+      } else if (ltn === "SymbolItem") {
+        var lsym = null;
+        try { lsym = pfSymSource(lo); } catch (eLSy) { lsym = null; }
+        if (lsym && lsym.pageItems) {
+          var lpi = lsym.pageItems, lpl = lpi.length;
+          for (var lpj = 0; lpj < lpl; lpj++) collectItem(lpi[lpj], 1, false, true);
+        } else { markIncomplete(); }
+      }
+    }
+    // objCount 只服务"整份文档一个对象都没有"这道安全闸(见 pfClearUnusedSwatches 的 objCnt0 判定),
+    //   平表长度足以代表"有对象"; 不再区分顶层/嵌套。
+    objCount += ln;
+  } else {
+    // 清单缺失 / 中途读不到 / 深度超限 / 触顶 ⇒ 退回自己走树(宁可慢一次, 不给错结果)
+    walkLayers(doc.layers, 0);
+  }
 
   // ② 文字: 字符属性区间 + 整帧默认色(含隐藏/锁定 —— 保守不误删)
   //   v0.5.2: 文字帧也算"对象"计入 objCount(空画板若含文本框, 不该被判成"遍历出错")
