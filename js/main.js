@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261209-02";
+  var JS_BUILD = "20261209-04";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.81";
+  var JSX_BUILD = "12.83";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1568,6 +1568,21 @@
     }
   }
 
+  // v12.82: 出血四边文案压缩 —— 单位只在末尾出现一次; 四边同值时收成「四边 Xmm」。
+  //   旧写法逐边各带单位("上 0mm、下 0mm、左 0mm、右 0mm"), 一条画板就多出 3 个 mm 的噪声。
+  function pfEdgeText(es) {
+    var n = 0, i, same = true, v0 = 0;
+    try { n = es ? es.length : 0; } catch (e0) { n = 0; }
+    if (n === 0) return "";
+    var nf = function (v) { return (typeof v === "number" && isFinite(v)) ? v : 0; };
+    v0 = nf(es[0].mm);
+    for (i = 1; i < n; i++) { if (nf(es[i].mm) !== v0) { same = false; break; } }
+    if (n === 4 && same) return "四边 " + v0 + "mm";
+    var parts = [];
+    for (i = 0; i < n; i++) parts.push(es[i].edge + nf(es[i].mm));
+    return parts.join(" ") + "mm";
+  }
+
   function renderCardArtboard(d, scanCk) {
     // ===== 1. 画板 · 出血 · 色彩(v4.0: 色彩模式并入,原第2项移除) =====
     var cmOk = d.colorMode === "CMYK";
@@ -1587,15 +1602,10 @@
       for (var bi = 0; bi < bl.artboards.length; bi++) {
         var ba = bl.artboards[bi];
         if (ba.insufficient) {
-          // v4.5: 列出该画板所有 <3mm 的边(如"上 0mm、下 0mm、右 2.9mm")
-          var es = "";
-          if (ba.shortEdges && ba.shortEdges.length) {
-            es = ba.shortEdges.map(function (e) {
-              return e.edge + " " + bnum(e.mm) + "mm";
-            }).join("、");
-          } else {
-            es = (ba.worstEdge ? ba.worstEdge + " " : "最小边 ") + bnum(ba.minMm) + "mm";
-          }
+          // v12.82: 逐边不再各带单位 —— 由 pfEdgeText 输出「四边 0mm」/「上0 下0 左2.9mm」
+          var es = (ba.shortEdges && ba.shortEdges.length)
+            ? pfEdgeText(ba.shortEdges)
+            : ((ba.worstEdge ? ba.worstEdge + " " : "最小边 ") + bnum(ba.minMm) + "mm");
           badAbs.push("<li>" + esc(ba.name) + " <span class='dim'>(" + es + ")</span></li>");
         }
       }

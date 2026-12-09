@@ -458,6 +458,12 @@ label.chk input[type="checkbox"] {
   padding: 2px 2px; font-size: 12px; height: 26px;
 }
 .th-sel:focus { border-color: #888; outline: none; }
+/* v12.83(反馈): 展开的选项列表由系统画**白底**, 而下拉本体是浅字(#eeeeee) ——
+   未选中的那项("mm")就成了白底白字, 几乎看不见(截图实测)。
+   给 option 显式指定白底深字: 系统若忽略背景色, 默认也是白底 ⇒ 两种情况都读得清;
+   选中行的高亮由系统画, 不受这条影响。
+   ⚠ 别把 option 写成深底 —— 万一引擎不认 background-color, 浅字落白底又回到原样。 */
+.th-sel option { background-color: #ffffff; color: #1b1b1b; }
 
 /* v11.87: 卡⑨ 专色描边的「描边宽」一行(zhiban v0.9.x 同款结构) ——
    左侧标签 + 输入框 + 单位 + 一句换算提示; 窄面板下允许折行(wrap)。
