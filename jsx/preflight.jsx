@@ -60,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.79";
+var PF_BUILD = "12.80";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -4592,6 +4592,135 @@ function pfSpotTrap(strokeMM, align) {
   } catch (err) {
     res.ok = false;
     res.error = "专色描边处理失败: " + String(err);
+  }
+  return pfReturn(res);
+}
+
+// ============================================================
+// v12.80(雪糕 2026-12-09): 卡⑨ 的第二颗键 —— 只对**当前选中**的路径补描边叠印。
+//   与 pfSpotTrap 的分工: 那颗自己算名单、先全选再处理; 这颗不选、也不判相邻 ——
+//   选中谁就是谁(专门用来补规则跳过的那批, 比如只贴白但他知道要陷印的专色)。
+//   口径: 已有描边 ⇒ **只开 strokeOverprint**, 颜色 / 宽度 / 对齐一个字不改;
+//         没有描边 ⇒ 按填充同色新建一条(宽度与对齐同 pfSpotTrap) + 描边叠印;
+//         无填充 / 白色 / 渐变图案 / RGB 灰度 / 单黑 / 文字 / 锁定隐藏 一律跳过。
+function pfOvpTargets(node) {
+  var arr = [];
+  // 复合路径自身读不到 strokeOverprint ⇒ 落到子路径(同 pfTrapStrokeApply 的目标解析)
+  var selfOk = false;
+  try { selfOk = (typeof node.strokeOverprint !== "undefined"); } catch (e0) { selfOk = false; }
+  if (selfOk) { arr.push(node); return arr; }
+  var subs = null; try { subs = node.pathItems; } catch (e1) { subs = null; }
+  var n = 0; try { n = subs ? subs.length : 0; } catch (e2) { n = 0; }
+  for (var i = 0; i < n; i++) arr.push(subs[i]);
+  return arr;
+}
+
+// 只打开描边叠印, 别的属性一律不碰。返回 "set" / "already" / "fail"
+function pfOvpSet(node) {
+  var tg = pfOvpTargets(node);
+  var tn = tg.length;
+  if (tn === 0) return "fail";
+  var done = 0, had = 0, bad = 0;
+  for (var i = 0; i < tn; i++) {
+    var t = tg[i], v = null;
+    try { v = t.strokeOverprint; } catch (e0) { v = null; }
+    if (v === true) { had++; continue; }
+    var threw = false;
+    try { t.strokeOverprint = true; } catch (e1) { threw = true; }
+    if (threw) { bad++; continue; }
+    var v2 = null; try { v2 = t.strokeOverprint; } catch (e2) { v2 = null; }
+    if (v2 === true || v2 === null || v2 === undefined) done++; else bad++;
+  }
+  if (bad > 0) return "fail";
+  if (done > 0) return "set";
+  return "already";
+}
+
+function pfSpotTrapSel(strokeMM, align) {
+  var res = { ok: false };
+  try {
+    if (app.documents.length === 0) { res.error = "当前没有打开的文档，请先打开一个 AI 文件。"; return pfReturn(res); }
+    var doc = app.activeDocument;
+    var sel = null;
+    try { sel = doc.selection; } catch (eSel) { sel = null; }
+    var sn = 0; try { sn = sel ? sel.length : 0; } catch (eS2) { sn = 0; }
+    if (sn === 0) { res.error = "请先选中要加描边叠印的路径。"; return pfReturn(res); }
+    var swMM = parseFloat(strokeMM);
+    if (!(swMM > 0)) swMM = 0.2;
+    if (swMM > 10) swMM = 10;
+    var wPt = swMM * MMPT;
+    var al = (align === "inside") ? "inside" : "center";
+
+    var addSpot = 0, addCmyk = 0, ovpSet = 0, ovpHad = 0, failed = 0;
+    var noFill = 0, whiteSkip = 0, otherSkip = 0, locked = 0, textSkipped = 0;
+    var alignQ = [];
+
+    function applyOne(pi) {
+      var fo = pfNodeFill(pi);
+      var fc = fo.c || null;
+      // 有描边(同族或别色) ⇒ 只补叠印: 这是"选中加描边叠印"与 pfSpotTrap 最大的不同,
+      //   面板上那颗自动键对已有描边一律不动, 手动键则必须把叠印打上(用户点它就是要这个)
+      var st = pfStrokeState(pi, fc);
+      if (st > 0) {
+        var r0 = pfOvpSet(pi);
+        if (r0 === "set") ovpSet++;
+        else if (r0 === "already") ovpHad++;
+        else failed++;
+        return;
+      }
+      if (!fo.on || !fc) { noFill++; return; }
+      var k = pfFillKind(fc);
+      if (k === "white") { whiteSkip++; return; }
+      if (k === "other") { otherSkip++; return; }
+      if (k === "cmyk" && pfIsK100Raw(fc)) { otherSkip++; return; }  // 口径同 pkSpotTrap: 单黑不加
+      var rr = pfTrapStrokeApply(pi, wPt, fc, k, al);
+      if (rr.r === "acted") {
+        if (k === "spot") addSpot++; else addCmyk++;
+        if (al === "inside") alignQ.push(pi);
+      } else if (rr.r === "kept") { ovpHad++; }
+      else if (rr.r === "white") { whiteSkip++; }
+      else if (rr.r === "other") { otherSkip++; }
+      else failed++;
+    }
+    function onNode(node, kind) {
+      if (kind === "text") { textSkipped++; return; }
+      var bi = null; try { bi = pfBlockInfo(node); } catch (eB) { bi = null; }
+      if (bi) { locked++; return; }
+      applyOne(node);
+    }
+    for (var si = 0; si < sn; si++) pfSpotWalk(sel[si], onNode);
+
+    // 内描边收尾(同 pfSpotTrap): AI 没有 strokeAlignment 属性, 统一跑一次原生 Action 再核验
+    var ar = { tried: 0, ok: 0, bad: 0, unv: 0, why: "" };
+    if (al === "inside" && alignQ.length > 0) {
+      ar = pfTrapAlignBatch(alignQ, wPt, "inside");
+      failed += ar.bad;
+    }
+
+    res.ok = true;
+    res.sel = sn;
+    res.added = addSpot + addCmyk; res.spot = addSpot; res.cmyk = addCmyk;
+    res.ovp = ovpSet; res.already = ovpHad; res.failed = failed;
+    res.white = whiteSkip; res.other = otherSkip; res.noFill = noFill;
+    res.locked = locked; res.textSkipped = textSkipped;
+    res.width = pfRound(swMM); res.align = al; res.alignOk = ar.ok; res.alignBad = ar.bad;
+    var parts = [];
+    if (res.added > 0) parts.push("新加描边 " + res.added + " 个" +
+      (addSpot > 0 ? "(专色 " + addSpot + (addCmyk > 0 ? "、四色 " + addCmyk : "") + ")"
+                   : "(四色 " + addCmyk + ")"));
+    if (ovpSet > 0) parts.push("补上叠印 " + ovpSet + " 个");
+    if (ovpHad > 0) parts.push("本来就有叠印 " + ovpHad + " 个");
+    if (noFill > 0) parts.push("无填充 " + noFill + " 个");
+    if (whiteSkip > 0) parts.push("白色 " + whiteSkip + " 个");
+    if (otherSkip > 0) parts.push("渐变/图案/灰/RGB/K100 " + otherSkip + " 个");
+    if (locked > 0) parts.push("锁定隐藏 " + locked + " 个");
+    if (textSkipped > 0) parts.push("文字 " + textSkipped + " 处");
+    if (failed > 0) parts.push("失败 " + failed + " 个");
+    res.message = "选中 " + sn + " 个: " + (parts.length ? parts.join("，") : "没有可处理的对象") +
+      "。(描边宽 " + pfRound(swMM) + " mm" + (al === "inside" ? "，内描边" : "") + ")";
+  } catch (err) {
+    res.ok = false;
+    res.error = "选中加描边叠印失败: " + String(err);
   }
   return pfReturn(res);
 }

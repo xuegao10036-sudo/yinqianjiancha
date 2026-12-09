@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261208-14";
+  var JS_BUILD = "20261209-01";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.79";
+  var JSX_BUILD = "12.80";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -2494,12 +2494,11 @@
             '</span>' +
             '<span id="trapEq" class="trap-eq-h">' + esc(trapEqText()) + '</span>' +
           '</div>';
-          // 文案: v11.103 起叫「一键加描边叠印」—— 12 字的老名字也放得下, 但既然只剩一颗,
-          //   用雪糕自己叫的名字更顺口; title 里保留"自动选中"的完整说明。
-          tHtml += '<div class="action-row">' +
-            '<button class="btn-action" id="btnSpotTrap"' +
-            ' title="自动选中需加描边的专色 + 贴着专色的四色，并给它们加同色描边 + 描边叠印(整圈描边：居中时贴白那侧也会外扩一半；内描边则外侧不外扩，该处陷印不成立)；本来就有描边的对象不动">' +
-            '一键加描边叠印</button></div>';
+          // v12.80(雪糕): 一颗 → 两颗横排。左「选中加描边叠印」只吃当前选中 —— v11.103 删掉
+          //   的那颗手动键回来了, 但口径全变了: 那次是"选中的无描边对象一律加", 这次有描边
+          //   只开叠印、没描边才按同色新建, 颜色 / 宽度 / 对齐一个字不改。
+          //   右「一键加描边叠印」口径不变: 自动算名单 → 全选 → 按名单执行。
+          tHtml += pairBtns();
         } else {
           // 有专色, 但没有一个需要处理(只贴白 / 已有别色描边 / 锁定)。
           //   ⚠ 这里**不出表**: 一张 0/0/0 的表只是噪声, 一句话说得更清楚。
@@ -2511,6 +2510,8 @@
           //   再拖一句"按规则无需加描边"就压成三行了(300px 面板实测)。
           tHtml = '<div class="dim">专色共 ' + tTotal + " 个" + tWhyStr +
             (tWhy.length ? "。" : "，全部只与白色块/空白相邻，按规则不加描边。") + "</div>";
+          // v12.80: 自动那趟无事可做, 但手动键留着 —— 规则跳过的(只贴白等)常常正是要手工补的
+          tHtml += soloBtn();
         }
       } else {
         // v12.8(雪糕): 空态与其余七卡统一成"一句话" —— 原先这里拖着两行适用范围
@@ -2529,6 +2530,24 @@
       tHtml = '<span class="dim">未检查。</span>';
       tChip = "未检查";
       tLevel = "warn";
+    }
+    // v12.80: 卡⑨ 的两颗键 —— 左灰底次要(只吃选中) / 右红底主操作(自动名单)。
+    //   左 5 字 / 右 7 字: 均分后每键约 116px——右键 98 + 内边距 16 = 114px 刚好放得下,
+    //   所以 css 只收内边距、**不动字号**(全站只有 12 / 14 两档, bt158/bt162 都守着)。
+    //   ⚠ 两个键共用同一段 title, 别再各写一份 —— 改规则时漏改一边就是两份说法。
+    var SEL_TIP = "只处理当前选中的路径：没有描边的按填充同色新建一条(宽与对齐沿用当前设置) + 描边叠印；已有描边的只开描边叠印，颜色、宽度、对齐一个字都不改；无填充、白色、渐变图案、文字、锁定隐藏一律跳过";
+    function selBtn(cls) {
+      return '<button class="btn-action ' + cls + '" id="btnSpotTrapSel"' +
+        ' title="' + SEL_TIP + '">选中加叠印</button>';
+    }
+    function pairBtns() {
+      return '<div class="action-row btn-duo">' + selBtn("btn-2nd") +
+        '<button class="btn-action" id="btnSpotTrap"' +
+        ' title="自动选中需加描边的专色 + 贴着专色的四色，并给它们加同色描边 + 描边叠印(整圈描边：居中时贴白那侧也会外扩一半；内描边则外侧不外扩，该处陷印不成立)；本来就有描边的对象不动">' +
+        '一键加描边叠印</button></div>';
+    }
+    function soloBtn() {
+      return '<div class="action-row">' + selBtn("btn-2nd") + '</div>';
     }
     return card("专色描边", tLevel, tChip, tHtml, null, null, tTip);
   }
@@ -3190,6 +3209,29 @@
     }, "确认加描边叠印");
   }
 
+  // ---------- v12.80: 卡⑨ 「选中加描边叠印」—— 只吃当前选中 ----------
+  //   与 v11.102 删掉的那颗手动键不是一回事: 那次是"选中的每一颗无描边对象都加"(不看专色、
+  //   不判相邻), 结果盖掉了一批本来不该陷印的东西。这次口径收窄, 也是两颗键并存的分工:
+  //     有描边 ⇒ 只开描边叠印(颜色 / 宽度 / 对齐一个字节都不动)
+  //     没描边 ⇒ 按填充同色新建一条(宽与对齐取卡上那行), 再开叠印
+  //     无填充 / 白色 / 渐变图案 / 单黑 / 文字 / 锁定隐藏 ⇒ 跳过并如实计数
+  //   ⚠ 与自动键同款: 二次确认 → docGuard → execAction。
+  function onSpotTrapSel() {
+    var w = trapWidth();
+    var al = trapAlign();
+    var half = Math.round(w * 50) / 100;
+    customConfirm("将对当前选中的路径加描边叠印:\n" +
+      "· 已有描边的: 只开描边叠印(颜色 / 宽度 / 对齐一个字都不改)\n" +
+      "· 没有描边的: 按填充同色新建一条, 宽 " + w + " mm(" +
+        (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩" : "居中：外扩 " + half + " mm") + ") + 描边叠印\n" +
+      "· 无填充、白色、渐变图案、单黑、文字、锁定隐藏 一律跳过\n" +
+      "此操作会直接修改文档，确定继续？", function () {
+      docGuard(function () {
+        execAction("pfSpotTrapSel(" + w + ", '" + al + "');", "描边叠印完成。");
+      });
+    }, "确认加描边叠印");
+  }
+
   // ---------- v11.90: 卡⑩ 「建立 / 重建处理前对照」----------
   //   一条链路: 二次确认 → docGuard(确认框开着时切了文档就不许动手) → pfSnapBuild(透明度)。
   //   ⚠ 透明度取的是**输入框落盘的当前值**, 不是"上次建立时用的值" —— 雪糕选的就是
@@ -3590,6 +3632,7 @@
     else if (t && t.id === "btnDelHidden") onDelHidden(); // v10.15: 卡② 删除隐藏对象
     else if (t && t.id === "btnCleanup") onCleanup(); // v11.16: 卡⑨ 一键清理
     else if (t && t.id === "btnSpotTrap") onSpotTrap(); // v11.87: 卡⑨ 专色描边
+    else if (t && t.id === "btnSpotTrapSel") onSpotTrapSel(); // v12.80: 卡⑨ 选中加描边叠印
     else if (t && t.id === "btnRbK100") onRbToK100(); // v11.91: 卡⑥ 四色黑转单黑
     else if (t && t.id === "btnSnap") onSnapBuild(t.getAttribute("data-old") === "1"); // v11.90: 卡⑩ 对照
     else if (t && t.id === "btnDiff") onDiffCompare(); // v11.105: 卡⑩ 比对变化

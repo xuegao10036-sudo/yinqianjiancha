@@ -149,6 +149,16 @@ button, input { font-family: inherit; }
 
 .action-row { margin-top: 8px; }
 
+/* v12.80(雪糕): 卡⑨ 双键 —— 左「选中加描边叠印」灰底 / 右「一键加描边叠印」红底。
+   做法与 v12.76 的 .btn-duo 相同(那次随「扩展」卡一起删了): 两键平分、间距 8。
+   ⚠ 只收内边距 20 -> 8, **不动字号**(全站只有 12 / 14 两档): 卡片内容宽约 240, 平分后每键约 116;
+     右键 7 字 = 98px, 加 16 内边距 114px 刚好; 20px 内边距是 138px, 会折成两行、按钮破 40px。 */
+.btn-duo { display: flex; gap: 8px; }
+.btn-duo .btn-action { flex: 1 1 0; min-width: 0; padding: 8px 8px; }
+.btn-action.btn-2nd { background: #3a3a3a; }
+.btn-action.btn-2nd:hover { background: #4a4a4a; color: #fff; }
+.btn-action.btn-2nd:disabled { background: #1f1f21; color: #9c9c9c; }
+
 /* 转曲前的图层处理选项(复选框) */
 /* v11.1: 全站 flex 间距收成四档 —— 2(竖向紧凑堆叠) / 6(同组小元素) / 8(一般水平间距) / 10(分区)。
    本行两个复选框之间 14 -> 10(它们是同一组的两个并列项, 14 那档全站只此一处)。
