@@ -60,7 +60,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.80";
+var PF_BUILD = "12.81";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -4217,11 +4217,15 @@ function pfTrapSetStrokeColor(pi, fc, k) {
 //     动态拼一份 .aia 文本 -> app.loadAction -> app.doScript -> app.unloadAction
 //   内部命令 ai_plugin_setStroke, 最后一个枚举参数就是对齐(Inside / Center)。
 //   ⚠ 这个 Action 会**顺带**写宽度 / 端点 / 斜接 / 虚线, 所以执行完必须把宽度与叠印重写回来;
-//     颜色不在它的参数里, 不会被改。宽度参数直接给 1.0(单位不可靠), 事后统一改写成本次的值。
+//     颜色不在它的参数里, 不会被改。
+//   v12.81(雪糕实测): 宽度参数的单位是 **pt** —— 原来固定写 1.0, 落地就是 1pt = 0.353mm,
+//     和卡上填的「描边宽」对不上。现在把本次的 wPt 直接写进 Action, 事后仍回写 + 回读核验。
 //   ⚠ 只对闭合路径有意义 —— 开放路径 AI 自己就不支持内/外对齐, 这类对象只报不白改。
 // ============================================================
-function pfAlignAiaText(which) {
+function pfAlignAiaText(which, wPt) {
   var isIn = (which === "inside");
+  var vw = 1.0;                                   // v12.81: 缺省值只为兜底, 正常都走 wPt
+  try { if (isFinite(wPt) && wPt > 0) vw = wPt; } catch (eW) { vw = 1.0; }
   var nmHex = isIn ? "496e73696465" : "43656e746572";   // "Inside" / "Center"(各 6 字节)
   var nmVal = isIn ? 1 : 0;
   var L = [
@@ -4253,7 +4257,7 @@ function pfAlignAiaText(which) {
     "\t\t\t/key 2003072104",
     "\t\t\t/showInPalette -1",
     "\t\t\t/type (unit real)",
-    "\t\t\t/value 1.0",
+    "\t\t\t/value " + vw,
     "\t\t\t/unit 592476268",
     "\t\t}",
     "\t\t/parameter-2 {",
@@ -4319,16 +4323,33 @@ function pfStrokeGrown(it) {
   } catch (e) { return null; }
 }
 
-// 执行后把描边宽 / 叠印写回 —— 复合路径自身写不进(v12.13 的老坑), 要落到子路径
+// 执行后把描边宽 / 叠印写回 —— 复合路径自身写不进(v12.13 的老坑), 要落到子路径。
+// v12.81(雪糕: 内描边加出来的粗细是 0.353mm, 与卡上填的不一致) 的两处根因一起修:
+//   ① 写不进去的属性在 ExtendScript 里**不抛异常**, 只在包装对象上留个影子属性 ——
+//      v12.49 那版 `t.strokeWidth = wPt` 对复合路径"成功"返回 true, 子路径却还是 Action 写的 1pt,
+//      于是内描边看着写成、粗细却是 0.353mm;
+//   ② 现在改成: 先解析可写目标(路径自身 / 复合路径的子路径), 逐个写, 逐个**回读**核验 ——
+//      回读值不等于 wPt 的算没写成(调用方计 bad, 不再默默留一条 1pt 的线)。
+function pfStrokeWritable(t) {
+  var selfOk = false;
+  try { selfOk = (typeof t.stroked !== "undefined"); } catch (e0) { selfOk = false; }
+  if (selfOk) return [t];
+  var subs = null; try { subs = t.pathItems; } catch (e1) { subs = null; }
+  var n = 0; try { n = subs ? subs.length : 0; } catch (e2) { n = 0; }
+  var list = [], i;
+  for (i = 0; i < n; i++) list.push(subs[i]);
+  return list;
+}
 function pfTrapRewriteStroke(t, wPt) {
-  try { t.strokeWidth = wPt; t.strokeOverprint = true; return true; } catch (e1) {}
-  var subs = null; try { subs = t.pathItems; } catch (e2) { subs = null; }
-  var n = 0; try { n = subs ? subs.length : 0; } catch (e3) { n = 0; }
-  var any = false, i;
+  var tg = pfStrokeWritable(t), n = tg.length, i, ok = 0;
   for (i = 0; i < n; i++) {
-    try { subs[i].strokeWidth = wPt; subs[i].strokeOverprint = true; any = true; } catch (e4) {}
+    var u = tg[i], wrote = false;
+    try { u.strokeWidth = wPt; wrote = true; } catch (e3) { wrote = false; }
+    if (wrote) { try { u.strokeOverprint = true; } catch (e4) {} }
+    var got = -1; try { got = u.strokeWidth; } catch (e5) { got = -1; }
+    if (wrote && got > 0 && Math.abs(got - wPt) <= 0.01) ok++;
   }
-  return any;
+  return ok > 0;
 }
 
 // 批量设对齐: 一次 Action 处理整批(逐个选中 → doScript → 还原原选择 → 逐个核验)
@@ -4360,7 +4381,7 @@ function pfTrapAlignBatch(list, wPt, which) {
   try {
     f = new File(Folder.temp + "/pfTrapAlign.aia");
     f.encoding = "UTF-8";
-    if (f.open("w")) { f.write(pfAlignAiaText(which)); f.close(); app.loadAction(f); ran = true; }
+    if (f.open("w")) { f.write(pfAlignAiaText(which, wPt)); f.close(); app.loadAction(f); ran = true; }
   } catch (eL) { ran = false; }
   if (ran) {
     try { app.doScript("SetStroke", "test", false); } catch (eR) { ran = false; }
