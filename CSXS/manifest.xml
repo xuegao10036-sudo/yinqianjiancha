@@ -40,7 +40,7 @@
                找不到, 是"改了没生效"的首因。
                ⚠ SVG 在 Illustrator 扩展菜单支持不稳, 故用 PNG(48×48, 覆盖 1x/2x)。
                ⚠ 四个 Type 同指一个文件: 菜单只显示 Normal; RollOver/Dark 变体缺失时
-               CEP 回退 Normal, 单文件即可(雪糕选 B 方案: 不铺一屏图标文件)。
+               CEP 回退 Normal, 单文件即可(选 B 方案: 不铺一屏图标文件)。
                ⚠ 缓存坑: 换 manifest 内容必须动 ExtensionBundleVersion(本次随面板同升),
                否则 CEP 认为扩展未变、沿用缓存里的旧 manifest。 -->
           <Icons>
