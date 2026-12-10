@@ -147,7 +147,8 @@ button, input { font-family: inherit; }
 }
 
 
-.action-row { margin-top: 8px; }
+/* v12.84: 按钮行与块间距同一档(8 -> 10) —— 行尾内距归零后, 这是清单→按钮的唯一间距。 */
+.action-row { margin-top: 10px; }
 
 /* v12.80(雪糕): 卡⑨ 双键 —— 左「选中加描边叠印」灰底 / 右「一键加描边叠印」红底。
    做法与 v12.76 的 .btn-duo 相同(那次随「扩展」卡一起删了): 两键平分、间距 8。
@@ -609,13 +610,19 @@ label.chk input[type="checkbox"] {
        放到 15 会变成 17~26, 底部明显比上部空。
      ⚠ 末块是 `.action-row` 按钮的那几张卡(隐藏/字体/图片嵌入/清理), 底部墨迹天然是 21
        —— 按钮 40 高、文字居中, 离底比纯文字多半行。这是内容形态差异, 拉不平, 别为它改内距。 */
+/* v12.84: 卡内竖向间距统一成 10px —— 卡头下 6 + 卡体上 2 + 首块 2 = 10(见下方首块归零那条)。
+   做法: 四族明细行(清单/油墨/色板/表格)的竖向内边距一律归零, 行盒直接给 22px
+   ⇒ 行距仍是 22、块间距也真成了 10(不再被行尾那 2/3px 虚胖成 12~13)。
+   ⚠ 下内距 10 不动; 上内距仍 2 —— 补的 2px 挪到"首块 margin", 不动卡头 37px。 */
 .card-body { padding: 2px 15px 10px; line-height: 20px; }
 /* v12.19(雪糕): 正文统一降到 #d6d6d6 —— 让卡头纯白 + 700 真正跳出来。
    只动"没写颜色"的正文; .good / .dim / 表格值仍各自显式取色。 */
 .card-body { color: #d6d6d6; }
 /* v10.3: 卡体首元素不再白吃 margin-top —— 卡⑥ 只渲染汇总行时, .ink-rest 的 8px
-   上边距没人抵消, 实测首行离卡头 16px, 而其它卡 8~10px。 */
-.card-body > :first-child { margin-top: 0; }
+   上边距没人抵消, 实测首行离卡头 16px, 而其它卡 8~10px。
+   v12.84: 0 -> 2px —— 卡头下 6 + 卡体上 2 + 这 2px = 10, 全卡统一;
+   首块自带的大边距(10/8)仍被这条覆盖, 不会再顶开卡头。 */
+.card-body > :first-child { margin-top: 2px; }
 
 /* v10.4: 描边统一收在这里 —— 用 transparent 而不是 none, 保住那 1px 边框盒,
    徽标高与卡头高**零位移** (否则四颗各矮 2px, 卡头会从 37px 掉到 35px)。
@@ -644,10 +651,12 @@ table.kv { width: 100%; border-collapse: collapse; }
 table.kv td {
   /* v11.34(雪糕): 左内距 0 -> 10, 让画板尺寸行与 ul.list 清单同一基线(墨迹 15 -> 25)。
      ⚠ 10px 在间距 6 档(2/6/8/10/15/20)之内, 不新增例外。 */
-  padding: 3px 6px 3px 10px; /* v11.28: 竖向 3px 不并入间距档 —— v9.3 的 22px 行节奏靠它(16+3×2) */
+  /* v12.84: 竖向 3px -> 0, 行盒 16 -> 22 —— 行距还是 22, 但行尾不再多留 3px:
+     表格下沿到下一个块标题才是干净的 10px。文字中心位置不变(3+16/2 = 0+22/2 = 11)。 */
+  padding: 0 6px 0 10px;
   vertical-align: top;
   /* v9.3: 依雪糕要求, 样本行行距与卡③④⑤⑥ 清单统一(原 24px, v11.30 全站收到 22px)。 */
-  line-height: 16px;
+  line-height: 22px;
 }
 table.kv td:first-child { color: #b6b6b6; white-space: nowrap; width: 40%; }
 /* v12.19: 卡体压暗后, 画板尺寸这类"值"仍保持原亮度 */
@@ -659,7 +668,10 @@ table.kv td:last-child { color: #eeeeee; }
 /* v12.34: 灰字附注离上面清单 4px —— 原来 0(只隔 li 的 1px 下边距), 「另有 N 个…」
    看着像清单里多出来的一行样本。4px 只做"同一块内的附注"这一档, 不再抬高块距。
    ⚠ 首个元素仍被 .card-body > :first-child 归零。 */
-.dim { color: #b6b6b6; margin-top: 6px; }
+/* v12.85: 附注统一贴身 2px —— 原来"跟清单 2 / 跟其它 6"两套值,
+   同一个 .dim 在清理卡/叠印卡看着比在字体卡里松 3px。注记永远贴住它解释的那一块,
+   块与块的分隔只由 10px 那档负责。 */
+.dim { color: #b6b6b6; margin-top: 2px; }
 /* v12.34: 「另有 N 个…」「文本溢出未查全」这类补充句跟上一个清单之间留 6px
    (0 会贴成清单的第三行, 跟块标题的 10px 又拉不开)。6px 同时落在 v11.28 的间距档内。 */
 /* v5.4: 正文达标/正常文案统一白色(原绿高亮);徽标/成功提示条仍保留绿色 */
@@ -685,17 +697,20 @@ ul.list { list-style: none; margin-top: 2px; }
    ⚠ 灰度必须弱于 #d6d6d6(结构标签档): 明细不能盖过结构标签(v10.3 定的次序)。
    ⚠ ul.list 被 7 处共用(卡②隐藏/卡③字体与字号/卡④链接/卡⑤分辨率等) —— 改这条会影响所有清单。 */
 ul.list li {
-  padding: 2px 0 2px 10px;
+  /* v12.84: 竖向内边距 2/2 与 1px 外边距一并归零, 行盒 17 -> 22 ——
+     行距仍 22, 行尾不再垫 3px ⇒ 清单下沿到下一块 / 尾行是干净的 10px。
+     文字中心 2+17/2 = 10.5 -> 22/2 = 11, 位移 0.5px。 */
+  padding: 0 0 0 10px;
   background: transparent;
   border-radius: 0;
-  margin-bottom: 1px; /* v11.28: 1px 不并入间距档 —— v9.3 的 24px 行节奏靠它(19+2×2+1) */
+  margin-bottom: 0;
   color: #b6b6b6;
   word-break: break-all;
   /* v12.19(雪糕): 去掉 Consolas —— 与 .mono 同一原因(中文 fallback 宋体)。
-     字号 11 -> 12, 与 .ink-tbl / .sw-tbl 统一; 行盒仍 17px, 22px 节奏不变。 */
+     字号 11 -> 12, 与 .ink-tbl / .sw-tbl 统一; 行盒 v12.84 起直接是 22px。 */
   font-size: 12px;
   /* v9.3: 依雪糕要求, 样本行行距统一(原 24px, v11.30 全站收到 22px)。 */
-  line-height: 17px;
+  line-height: 22px;
 }
 /* v5.0: 单行省略(超长文件名/路径,完整名在 title 悬停显示)
    通用类,可用于 li / div / span;放在 li 内部元素上时同样生效 */
@@ -706,6 +721,8 @@ ul.list li {
   word-break: normal;
 }
 ul.list li .trunc { max-width: 100%; display: block; }
+/* v12.85: 附注已统一 2px(见 .dim) —— 这条"清单后 2px"的特例随之删除,
+   以后别再把它单独加回来, 否则又变成两套值。 */
 
 /* v11.57(雪糕): "名字 + 值"两列行 —— 卡③字号块 / 卡⑤分辨率块共用。
    ⚠ .trunc **不要**再加到 li 上: li 是 flex 容器, white-space:nowrap + overflow:hidden
@@ -729,13 +746,17 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v10.3: 块标题上边距 —— v12.34 由 8 收到 10(块间档抬高, 与"标题→清单 4"拉开组距)。
    卡内块间距仍是三档 0 / 4 / 10: 0(首块) / 4(标题→明细) / 10(块间)。 */
 .ink-block { margin-top: 10px; font-size: 12px; font-weight: 600; color: #eeeeee; display: flex; align-items: baseline; gap: 8px; }
-.ink-block:first-child { margin-top: 0; }
+/* v12.85: 原有 `.ink-block:first-child { margin-top: 0 }` 已删 ——
+   它与 `.card-body > :first-child { margin-top: 2px }` 同特异性且写在后面,
+   于是"首块是 .ink-block"的卡(图片/油墨)卡头下只有 8, 别的卡是 10(实测盒 2 vs 4)。
+   现在统一交给那条 2px 规则, 首块是谁都一样。 */
 /* 正常计数改灰——原白色(#e6e6e6)在深底上比红/黄更亮,视觉权重与严重度相反 */
 .ink-n { color: #b6b6b6; }
 /* v7.6: 色值串里"值 1~4"的过浅分量标白 —— 一眼看出是哪一个色版太浅。
    只改颜色,不加粗/不换字体,避免影响等宽定宽对齐。 */
 .ink-w { color: #ffffff; }
-.ink-rest { margin-top: 8px; color: #b6b6b6; font-size: 12px; }
+/* v12.85: 8 -> 10, 与其它块间距同档 —— 油墨卡末句「正常 N · 图形 N」原来是全站唯一的 8px。 */
+.ink-rest { margin-top: 10px; color: #b6b6b6; font-size: 12px; }
 
 /* v7.0: 样本截断提示与所在标题行同一行、右对齐(不带括号;总数已在标题里)。
    .row-head 用于普通标题行;.ink-block 自身也是 flex,故 .row-t/.row-h 不嵌套选择器。 */
@@ -753,6 +774,10 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
      与卡⑥ .ink-block(v11.54 同款改法)一致。
    ⚠ 只改增长权, 不改任何间距数值 —— gap 仍 8px(6 档白名单 2/6/8/10/15/20 不破)。 */
 .row-head.has-loc .row-t { flex: 0 1 auto; }
+/* v12.85: 标题行下面那类"一句正文"(目前只有清理卡的「空文本中纯空格 N 个。」)。
+   原来是个裸 <div>, 一个 margin 都没有 ⇒ 上距 0(视觉 4), 而同类的"标题→正文"是 2(视觉 6.7)。
+   给它一个类, 走上 2px 那一档。 */
+.sp-line { margin-top: 2px; }
 
 .foot {
   /* v11.3(雪糕定): 上内边距 8 -> 0 —— 实测「最后一张卡底 -> 文件名墨迹顶」是 24px,
@@ -817,6 +842,18 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    ⚠ 不写 border-radius —— 全站圆角只许 6/10/15/999 四档(bt10.1 守着), 为焦点环新增
      第 5 档不值得。直角焦点环在本尺寸下看不出来, 视觉无差。 */
 .foot-ms:focus-visible { outline: 1px solid #888; outline-offset: 2px; }
+/* v12.85: 焦点环收成一条 —— 按钮族与两枚图标按钮原来走 UA 默认环(亮蓝/白圈),
+   在纯黑面板上很跳。:focus-visible 只在键盘 Tab 时出现, 鼠标点击不受影响; 零几何位移。
+   ⚠ 输入框不并进来: 它们用 border-color 变亮来表示聚焦, 再套一圈会重复。
+   ⚠ 圆角仍只用 999(按钮原生), 这里不新增档位。 */
+.btn:focus-visible, .btn-action:focus-visible, .btn-gear:focus-visible,
+.modal-btn:focus-visible, .ink-loc:focus-visible, .pf-exp-arrow:focus-visible {
+  outline: 1px solid #888; outline-offset: 2px;
+}
+/* 减少动态: 两处箭头 120ms 的旋转是纯装饰, 系统开了"减少动态效果"就关掉。 */
+@media (prefers-reduced-motion: reduce) {
+  .fms-arw, .pf-exp-arrow svg { transition: none; }
+}
 
 .hidden { display: none; }
 /* v11.75(雪糕选 A): 样本名单默认只显示 cap 条, 其余行带 hidden, 由卡内「展开全部」放开。
@@ -832,6 +869,9 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
    现在与 .row-head / .ink-block 同档 10px, 全站块间一个节奏。
    ⚠ 第一个块仍被 .card-body > :first-child 归零, 不会把卡头顶开。 */
 .pf-exp-head { display: flex; align-items: baseline; gap: 8px; margin-top: 10px; }
+/* v12.84: 卡② 尾行「色彩模式 CMYK」是一个独立块 —— 与上方清单之间 10px。
+   行尾内距归零后必须显式给, 否则会贴到 0(达标态那支行也一并吃到)。 */
+.cm-line { margin-top: 10px; }
 .pf-exp-arrow { display: inline-flex; align-items: center; justify-content: center;
   width: 12px; height: 12px; margin: 0; margin-left: auto; padding: 0; flex: 0 0 auto;
   align-self: center;
@@ -887,10 +927,10 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v12.34: 6 -> 2px, 与 ul.list 同一档(标题→明细), 见上条说明。 */
 .ink-tbl { list-style: none; margin: 2px 0 0; padding: 0; }
 /* v11.30(方案 B): 行距全站收到 22px —— 原先油墨/叠印表行盒 15px(行距 19)、
-   清单行盒 19px(行距 24), 差 5px ⇒ 图里"紧一块松一块"。现在:
-   .ink-tbl li 18 + 2×2 = 22 / ul.list li 17 + 2×2 + 1 = 22 / table.kv td 16 + 3×2 = 22。
+   清单行盒 19px(行距 24), 差 5px ⇒ 图里"紧一块松一块"。
+   v12.84: 四族行距一律改成"行盒 22 + 竖向内边距 0", 行距仍是 22, 但行尾不再垫 3px。
    ⚠ 行盒不参与换行宽度 ⇒ 列宽、省略号位置、等宽列对齐全都不受影响。 */
-.ink-tbl li { display: flex; align-items: center; gap: 8px; padding: 2px 0 2px 10px; font-size: 12px; line-height: 18px; } /* v11.34: 左内距 0 -> 10(明细统一缩进, 同 table.kv / .sw-tbl) */
+.ink-tbl li { display: flex; align-items: center; gap: 8px; padding: 0 0 0 10px; font-size: 12px; line-height: 22px; } /* v11.34: 左内距 0 -> 10(明细统一缩进, 同 table.kv / .sw-tbl) */
 .ink-tbl .ik-dot { width: 15px; height: 15px; flex: none; border-radius: 999px; border: 1px solid #4a4a4a; box-sizing: border-box; }
 .ink-tbl .ik-line { width: 15px; height: 2px; flex: none; border-radius: 999px; }
 /* v12.56: 油墨行原来「名 #d6d6d6 / 色值 #b6b6b6 / 数量 #d6d6d6」三档乱配 ——
@@ -911,8 +951,10 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v11.27: 色板卡改成三列表格(总数 / 在用 / 未使用) —— 原先三行同款句式重复。
    ⚠ "在用"不标绿: 一列全绿看不出重点, 只把"未使用 > 0"标红。
    ⚠ 数字列右对齐(表格习惯), 名称列吃剩余宽度。 */
-.sw-tbl { list-style: none; margin: 6px 0 0; padding: 0; }
-.sw-tbl li { display: flex; align-items: center; padding: 2px 0 2px 10px; font-size: 12px; line-height: 18px; } /* v11.30: 16 -> 18(行距 22); v11.34: 左内距 0 -> 10 */
+/* v12.85: 6 -> 2 —— 色板表与其它三族明细同档。它永远是卡体首块(被 `> :first-child` 压成 2),
+   留着 6 只是死值; 万一哪天不再是首块, 会突然比 ul.list / .ink-tbl 多 4px。 */
+.sw-tbl { list-style: none; margin: 2px 0 0; padding: 0; }
+.sw-tbl li { display: flex; align-items: center; padding: 0 0 0 10px; font-size: 12px; line-height: 22px; } /* v11.30: 行距 22; v11.34: 左内距 0 -> 10; v12.84: 行盒直接 22、竖向内距归零 */
 .sw-tbl .sw-nm { flex: 1 1 auto; min-width: 0; color: #d6d6d6; }
 /* v12.56: 色板卡三列数字 #b6b6b6 -> #eeeeee —— 与油墨行数值同档, 名称 .sw-nm 保持 #d6d6d6 */
 .sw-tbl b { flex: none; width: 48px; text-align: right; font-weight: 400; color: #eeeeee; }

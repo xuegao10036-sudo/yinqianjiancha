@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261209-04";
+  var JS_BUILD = "20261210-01";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.83";
+  var JSX_BUILD = "12.85";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -1623,9 +1623,10 @@
     var c1Level = cmOk ? bleedLevel : "bad";
     // v4.0 形态A: 色彩模式永远平铺一行
     // v11.62: "色彩模式: CMYK" -> "色彩模式 CMYK" —— 冒号统一去掉(见 renderMissingFonts 注释)
+    // v12.84: 加 .cm-line —— 行尾内距归零后靠这 10px 与上方清单分开
     var cmHtml = cmOk
-      ? '<div>色彩模式 <b class="good">CMYK</b></div>'
-    : '<div>色彩模式 <b class="bad-t">RGB</b> · 请转 CMYK (文件 → 文档颜色模式)。</div>';
+      ? '<div class="cm-line">色彩模式 <b class="good">CMYK</b></div>'
+    : '<div class="cm-line">色彩模式 <b class="bad-t">RGB</b> · 请转 CMYK (文件 → 文档颜色模式)。</div>';
     // v4.3: 徽标配色由色彩模式自身决定(CMYK=绿 / RGB=红),
     // 左边条颜色才代表整卡状态(出血不足=黄 / RGB=红),两者解耦
     // v5.0: 出血不足时右上角追加"出血不足"徽标(黄底),与色彩徽标并列
@@ -2409,7 +2410,7 @@
           "</b> 个。</span>" +
           locBtnAt(9, "", "选中游离点 / 未上色对象 / 空文本 (锁定/隐藏的只提示位置，不改状态)") + "</div>";
         if ((cl.spaceOnly || 0) > 0) {
-          cHtml += '<div>空文本中纯空格 <b class="warn-t">' + cl.spaceOnly + "</b> 个。</div>";
+          cHtml += '<div class="sp-line">空文本中纯空格 <b class="warn-t">' + cl.spaceOnly + "</b> 个。</div>";
         }
         if (cHid + cLck > 0) {
           cHtml += '<div class="dim">其中隐藏 ' + cHid + " 个、锁定 " + cLck + " 个，一并清理</div>";
