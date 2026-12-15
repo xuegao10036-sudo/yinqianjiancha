@@ -898,17 +898,23 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 /* v10.33: 加 :not(.ovp-seg)  —— 原选择器把叠印行的 .ovp-seg(也是直接子 span)
    一并命中; 那三个属性对 inline-flex 无效, 当前无视觉副作用, 但语义不精确, 收窄后意图明确。 */
 .set-ck > span:not(.ovp-seg) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* v12.55(雪糕: "算了还是都改成 12.51 那种感觉吧, 12.51 底部选中的白色可以稍微灰一点就行"):
-   回退到 v12.51 的形态 —— 1px #4a4a4a 描边的小方框 + 块间竖分隔线 + **选中整格铺底**,
-   只把选中格的底色从纯白 #fff 改成 #eeeeee(本面板最亮的白灰, 不再刺眼), 文字仍压深色 #111。
-   v12.52(下划线) / v12.53(#1f1f21 底 + #2c2c2e 块) / v12.54(提亮到 #2c2c2e + #3c3c3c) 三版全部作废。
-   ⚠ 块高 20px + 上下各 1px 描边 = 总高 22px, 与 v10.25~v10.27 的竖向口径兼容, 卡头不动。
-   ⚠ #3c3c3c 这个第 5 档随本轮一起退役(README 配色表已收回), 全站回到四档近黑。 */
-.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 0; background: #1f1f21; border: 1px solid #4a4a4a; border-radius: 6px; overflow: hidden; flex-shrink: 0; vertical-align: middle; }
-.ovp-seg i { display: inline-flex; align-items: center; justify-content: center; height: 20px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #9c9c9c; background: transparent; border-radius: 0; cursor: pointer; }
-.ovp-seg i + i { border-left: 1px solid #4a4a4a; }
+/* v12.86: 分段控件改胶囊(参照同屏 App 的「对话 / 工作」那套分段):
+   槽底托底、**无描边**, 选中格是比槽亮一档的圆角胶囊 + 白字 —— 不再整格反白。
+   v12.51~v12.55 那一版(1px #4a4a4a 描边方框 + #eeeeee 满格铺底 + 深字 #111)整体退役。
+   块高 22px = **总高 22px**(v12.88 起槽不留内缩), 与 v10.25~v10.27 的竖向口径一致, 卡头高度不动。
+   ⚠ 块间不再画竖分隔线 —— 选中胶囊自己的边界就是分隔(与 iOS 分段同构), 原 i+i 那条规则已删。
+   ⚠ 槽与块都走 999 胶囊, 落在全站「6/10/15/999」四档圆角之内。
+   v12.87(反馈: "槽和背景的色拉不开差距, 黏一起了"): 控件是坐**卡片 #1b1b1b** 上的, 不是纯黑页底 ——
+   初版照搬参考图的 #181818/#303030(那是黑页底上的关系) 搬过来就比卡片还暗, 直接糊成一块。
+   改为 槽 #333333(比卡片亮一档, 1.34:1) / 选中 #4a4a4a(1.36:1) / 未选字 #b6b6b6, 两段落差都对齐参考图的比例。
+   v12.88(反馈: "选择的按钮和槽的高度要一致"): 槽 padding 2 -> 0、块高 18 -> 22 ——
+   选中胶囊与槽**等高**, 圆角 999 在半高处正好与槽两端的半圆重合, 不再留一圈槽边。总高仍是 22px。 */
+.ovp-seg { display: inline-flex; margin-left: 6px; align-items: center; padding: 0; background: #333333; border-radius: 999px; overflow: hidden; flex-shrink: 0; vertical-align: middle; }
+.ovp-seg i { display: inline-flex; align-items: center; justify-content: center; height: 22px; font-style: normal; font-size: 12px; line-height: 1; padding: 0 6px; color: #b6b6b6; background: transparent; border-radius: 999px; cursor: pointer; }
 .ovp-seg i:hover { color: #d6d6d6; }
-/* 选中: 整格铺 #eeeeee(比纯白灰一档) + 文字 #111。⚠ :hover 必须同色, 否则停在已选项上会闪。 */
+/* 选中: 胶囊铺 #eeeeee(本面板最亮的白灰) + 文字 #111。⚠ :hover 必须同色, 否则停在已选项上会闪。
+   v12.90(四版同屏比对后改选 C 版): 选中底回到反白 #eeeeee + 深字 #111 ——
+   形状仍是胶囊(与 v12.88 几何一致), 只把选中态换成"白底深字"; v12.89 的中间档 #5a5a5a 退役。 */
 .ovp-seg i.on { color: #111; background: #eeeeee; cursor: default; }
 .ovp-seg i.on:hover { background: #eeeeee; }
 /* v12.51: 卡⑨ 那处不需要 6px 左偏置(弹层里才要给卡名留位), 在卡内归零。 */
