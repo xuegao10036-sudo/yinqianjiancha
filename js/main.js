@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261215-05";
+  var JS_BUILD = "20261217-02";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.90";
+  var JSX_BUILD = "12.92";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -381,7 +381,7 @@
     { k: "tiny",    label: "极小字号", op: "<", unit: "pt",  step: "0.5",  min: "0.5"  },
     { k: "reso",    label: "图片分辨率", op: "<", unit: "ppi", step: "1",    min: "1"    },
     { k: "inkOk",   label: "油墨总量", op: "≥", cls: "warn", unit: "", step: "5", min: "1",
-      hint: "高于这个值就算「油墨偏重」—— 卡⑥ 里那块黄色的「油墨总量220~300」就是它；这块只是提醒，不算错误。" },
+      hint: "高于这个值就算「油墨偏重」—— 卡⑥ 里那块黄色的「油墨总量 220 ~ 300」就是它；这块只是提醒，不算错误。" },
     // v11.114(选 A): inkWarn 加 hint —— 只挂到行 label 的 title 上, **不占行高**。
     { k: "inkWarn", label: "油墨总量", op: ">", cls: "bad", unit: "", step: "5", min: "1",
       hint: "高于这个值才算超标(卡⑥ 红块)。两条线各管各的，与下面的四色黑互不影响。" },
@@ -1817,8 +1817,8 @@
       //   ⚠ 单位跟着设置走(tiny 可切 pt/mm): 一律走 sizeTxt, 别在这里拼 "pt" 字面量。
       //   ⚠ 符号用实体 &lt; 写 —— innerHTML 里裸 "<" 只要后面紧跟字母就会被当成标签
       //     ("<6pt" 会被解析成未知元素), 这里虽然有空格也不能赌。
-      fHtml += rowHead("&lt;" + sizeTxt(thv("tiny")) + ' 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
-        locBtnAt(3, "tiny", "选中字号 &lt;" + sizeTxt(thv("tiny")) + " 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
+      fHtml += rowHead("&lt; " + sizeTxt(thv("tiny")) + ' 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
+        locBtnAt(3, "tiny", "选中字号 < " + sizeTxt(thv("tiny")) + " 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
         '<ul class="list">' + tiny.samples.map(function (s) {
           return '<li class="kv2" title="' + esc(s.t) + "  " + sizeTxt(s.pt, true) + '">' +
             '<span class="nm">' + esc(s.t) + '</span>' +
@@ -1965,7 +1965,7 @@
     if (rs.total > 0 || rsIncomplete) {
       var rsHint = (lowN > rs.samples.length) ? capHint("张") : "";
       // 阈值用 &lt; 而不是裸 "<": 裸尖括号靠浏览器的容错解析成文本, 一致性差。
-      iHtml += '<div class="ink-block"><span class="row-t">分辨率 &lt;' + thv("reso") + "ppi <b class='" +
+      iHtml += '<div class="ink-block"><span class="row-t">分辨率 &lt; ' + thv("reso") + "ppi <b class='" +
         (lowN ? "warn-t" : "good") + "'>" + lowN + "</b> 张 · 达标 <b class='good'>" + (rs.okCount || 0) + "</b> 张" +
         (rsUnknown > 0 ? " · 无法判定 <b class='warn-t'>" + rsUnknown + "</b> 张" : "") +
         "</span>" +
@@ -2035,13 +2035,13 @@
     // 块 1: 油墨总量>300(红) —— 文字 + 图形样本合并成一张表,按来源标 [文字]/[图形]
     if (totalBad > 0) {
       var badRows = inkMerge(bt.badSamples, bp.badSamples, thv("cap"), 1); // v6.7/v10.1: 合并后统一截到前 cap 条
-      blocks += inkBlock("油墨总量>" + thv("inkWarn"), totalBad, "bad", totalBad > badRows.shown ? capHint("个") : "", "over");
+      blocks += inkBlock("油墨总量 > " + thv("inkWarn"), totalBad, "bad", totalBad > badRows.shown ? capHint("个") : "", "over");
       blocks += badRows.html;
     }
     // 块 2: 油墨总量 220~300(黄)
     if (totalWarn > 0) {
       var warnRows = inkMerge(bt.warnSamples, bp.warnSamples, thv("cap"), 1); // v6.7/v10.1: 合并后统一截到前 cap 条
-      blocks += inkBlock("油墨总量" + thv("inkOk") + "~" + thv("inkWarn"), totalWarn, "warn", totalWarn > warnRows.shown ? capHint("个") : "", "heavy");
+      blocks += inkBlock("油墨总量 " + thv("inkOk") + " ~ " + thv("inkWarn"), totalWarn, "warn", totalWarn > warnRows.shown ? capHint("个") : "", "heavy");
       blocks += warnRows.html;
     }
     // 块 3: 色版<5%(黄,CMYK 某分量) —— 用户指定排在描边块之前
@@ -2050,7 +2050,7 @@
         return { l: s.src === "text" ? "文字" : "图形", s: s, markLight: true };  // v7.6: 过浅分量标白
       });
       var lightOut = inkRows(lightRows, thv("cap"), 1);   // v7.7/v10.1: 相同色值合并为 " ×n"
-      blocks += inkBlock("色版网点<" + thv("light") + "%", lightN, "warn", lightN > lightOut.shown ? capHint("个") : "", "light");
+      blocks += inkBlock("色版网点 < " + thv("light") + "%", lightN, "warn", lightN > lightOut.shown ? capHint("个") : "", "light");
       blocks += lightOut.html;
     }
     // v9.4: 原"块 4 叠印"已拆成独立卡片(见下方"7. 叠印"), 卡片顺序保持"油墨 -> 叠印"。
@@ -2060,7 +2060,7 @@
       // v11.39: thinSamples 一处判空一处不判 —— 截断提示那行直接读 .length
       //   (jsx 少回这个字段就抛, 整张油墨卡变红), 下面的遍历却写了 `|| []`。统一到一处。
       var thinArr = bp.thinSamples || [];
-      blocks += inkBlock("描边<" + thv("thin") + "mm", thinN, "warn", thinN > thinArr.length ? capHint("个") : "", "thin");
+      blocks += inkBlock("描边 < " + thv("thin") + "mm", thinN, "warn", thinN > thinArr.length ? capHint("个") : "", "thin");
       var tOrder = [], tMap = {};
       thinArr.forEach(function (s) {
         var k = String(s.mm);
@@ -2100,7 +2100,7 @@
         //   问过"为什么外面检测 >300、转单黑却按 >320"。答案是这两个数管的不是一件事:
         //   300 是「要不要报给你看」的检测线, 另一个是「能不能安全地一键转单黑」的判断线。
         //   ⚠ **不要再硬编码这个数**: 前端现在有它的镜像(TH_KEYS 末位), 写死必然与设置又走散。
-        '<button class="btn-action" id="btnRbK100" title="与上面的「油墨总量>' + thv("inkWarn") +
+        '<button class="btn-action" id="btnRbK100" title="与上面的「油墨总量 > ' + thv("inkWarn") +
         '」是两条线：四色黑只看 C+M+Y+K 之和是否 >=' + thv("rbSum") +
         '%，不看单个通道的深浅(这个数在设置里可改)。本按钮处理 ' + rbN +
         ' 处填充/描边 (含文字描边)，转为 C0 M0 Y0 K100；只改颜色，不改叠印">四色黑转单黑</button>' +
@@ -2624,7 +2624,7 @@
           '</span></div>';
         // v11.109: 「忽略细边」—— 勾上后腐蚀跑两遍, 不再圈 0.2mm 那种细描边
         sHtml += '<div class="chk-row"><label class="chk"' +
-          ' title="勾上后，宽度 ≤0.2mm 的细边变化(比如本面板刚给专色加的那圈描边)不再圈出来。' +
+          ' title="勾上后，宽度 ≤ 0.2mm 的细边变化(比如本面板刚给专色加的那圈描边)不再圈出来。' +
           '代价：真正的细微改动也可能被一并忽略——要抓小改动就把勾去掉、并切到「多圈」">' +
           '<input type="checkbox" id="chkDiffEdge"' + (DIFF_EDGE ? ' checked' : '') + '>' +
           ' 忽略 0.2mm 以内的细边</label></div>';
@@ -3675,6 +3675,16 @@
     //       事件对象恒为真 ⇒ 手动点"开始检查"也会保留旧提示(不再是"清残留"语义)
     initSettings(); // v10.0: 设置弹层(卡片开关, v10.13 起八卡)按真实卡序生成
     $("btnRun").addEventListener("click", function () { run(); });
+    // v12.91: 刷新面板(设置齿轮左边那颗) —— 口径同「一键刀线」的刷新: 带时间戳重载 index.html,
+    //   读取磁盘上最新的脚本与样式。忙碌中不让点(重载会把正在跑的扫描/动作回调一起丢掉)。
+    //   ⚠ 加 _r 参数之前先把上一次的 _r 清掉, 免得多刷几次 URL 越拖越长。
+    var rfBtn = $("btnRefresh");
+    if (rfBtn) rfBtn.addEventListener("click", function () {
+      if (scanBusy) { showNotice("正在检查中，请稍候再试。"); return; }
+      if (actionBusy) { showNotice("上一个操作还在执行，请稍候再试。"); return; }
+      var u = location.href.replace(/#.*$/, "").replace(/([?&])_r=\d+/g, "$1").replace(/[?&]$/, "");
+      location.replace(u + (u.indexOf("?") >= 0 ? "&" : "?") + "_r=" + Date.now());
+    });
     // v11.33: **只有按按钮才扫描**。去掉两处自动扫描:
     //   ① 打开面板时的自动首扫 `if (inCEP()) run();` —— 面板一开就白付一次全量扫描;
     //   ② 获得焦点时的"切了文档就自动重扫"(v5.6 体验①) —— 连同 v10.28 防抖、v11.31 三处
