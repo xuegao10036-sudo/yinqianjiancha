@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261217-02";
+  var JS_BUILD = "20261221-02";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "12.92";
+  var JSX_BUILD = "13.00";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -132,7 +132,9 @@
         if (callTrim.indexOf(READONLY_FNS[ri] + "(") === 0) { isReadOnly = true; break; }
       }
     }
-    var withLoad = '$.evalFile("' + jsxFilePath() + '"); ' + call;
+    // v12.93: 路径用 JSON.stringify 生成字符串字面量(比手拼双引号稳: 引号/反斜杠/控制字符全自动转义)。
+    //   jsxFilePath() 已把 \ 归一成 /, 正常情况下两种写法结果逐字相同。
+    var withLoad = "$.evalFile(" + JSON.stringify(jsxFilePath()) + "); " + call;
     var first = jsxReady ? call : withLoad;
     evalScript(first, function (result) {
       var data = parseResult(result);
@@ -3682,8 +3684,20 @@
     if (rfBtn) rfBtn.addEventListener("click", function () {
       if (scanBusy) { showNotice("正在检查中，请稍候再试。"); return; }
       if (actionBusy) { showNotice("上一个操作还在执行，请稍候再试。"); return; }
-      var u = location.href.replace(/#.*$/, "").replace(/([?&])_r=\d+/g, "$1").replace(/[?&]$/, "");
-      location.replace(u + (u.indexOf("?") >= 0 ? "&" : "?") + "_r=" + Date.now());
+      // v12.93: 旧正则在 URL 带别的查询串时会留下 "?&"(如 ?_r=1&a=2 → ?&a=2)。
+      //   改用 URL/URLSearchParams 删旧 _r 再写新的(纯参数操作), 老引擎没有 URL 时退回正则。
+      var rfUrl = "";
+      try {
+        var lu = new URL(location.href);
+        lu.hash = "";
+        lu.searchParams["delete"]("_r");
+        lu.searchParams.set("_r", String(Date.now()));
+        rfUrl = lu.href;
+      } catch (eRU) {
+        rfUrl = location.href.replace(/#.*$/, "").replace(/([?&])_r=\d+&?/g, "$1").replace(/[?&]$/, "");
+        rfUrl += (rfUrl.indexOf("?") >= 0 ? "&" : "?") + "_r=" + Date.now();
+      }
+      location.replace(rfUrl);
     });
     // v11.33: **只有按按钮才扫描**。去掉两处自动扫描:
     //   ① 打开面板时的自动首扫 `if (inCEP()) run();` —— 面板一开就白付一次全量扫描;

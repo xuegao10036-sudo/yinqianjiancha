@@ -11,26 +11,17 @@
 // ExtendScript 无原生 JSON,且读取未声明的 JSON 标识符会直接报错,
 // 因此使用独立命名的序列化函数,彻底绕开 JSON 标识符
 function pfStringify(value) {
+  // v12.93(性能): 原实现每个字符串跑 7 遍 .replace(\\ " \r \n \t C0 非ASCII 各一遍);
+  //   合并成 1 遍正则 + 查表回调。转义口径与原 7 遍逐字等价:
+  //   \\ " \r \n \t 走短转义, 其余 C0 控制字符与 \u0080~\uffff(中文/全角/代理码元) 一律 \uXXXX(4 位)。
+  var ESC = { "\\": "\\\\", '"': '\\"', "\r": "\\r", "\n": "\\n", "\t": "\\t" };
   function esc(s) {
-    return String(s)
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"')
-      .replace(/\r/g, "\\r")
-      .replace(/\n/g, "\\n")
-      .replace(/\t/g, "\\t")
-      // v8.6: 兜底转义其余 C0 控制字符(0x00~0x1F, 含 \b \f \v)。
-      //   ⚠ 必须补足 4 位十六进制: 0x10~0x1F 直接拼 "\u000"+h 会得到 5 位(如 \u0001f), 仍非法。
-      .replace(/[\u0000-\u001f]/g, function (c) {
-        return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
-      })
-      // v12.57: 非 ASCII(中文 / 全角标点 / 代理位)一律转 \uXXXX —— 转义后整串**纯 ASCII**,
-      //   这正是当年上 Base64 想解决的事(任何传输层都破坏不了), 但省掉 ES3 端逐字符 UTF-8
-      //   位运算 + 三分组 Base64 打包, 以及前端 atob + 逐字节重建字符串; 体积也不再多 33%。
-      //   孤立代理照旧按码元转义(JSON.parse 还原回同一码元) —— v8.8「不许落裸控制字符、
-      //   不许出 5 位半残转义」的口径不变。
-      .replace(/[\u0080-\uffff]/g, function (c) {
-        return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
-      });
+    return String(s).replace(/["\\\u0000-\u001f\u0080-\uffff]/g, function (c) {
+      var m = ESC[c];
+      if (m) return m;
+      // ⚠ 必须补足 4 位十六进制: 0x10~0x1F 直接拼 "\u000"+h 会得到 5 位(如 \u0001f), 仍非法。
+      return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
+    });
   }
   function ser(v) {
     if (v === null || v === undefined) return "null";
@@ -60,7 +51,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "12.92";
+var PF_BUILD = "13.00";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -6263,46 +6254,57 @@ function pfSnapScan(doc) {
   return out;
 }
 
-// 可见性: 自身 hidden + 沿 parent 链上每一层 Layer.visible。
-//   ⚠ 与主扫描 walkLayer 的口径不同: walkLayer 是"隐藏子树整支剪枝", 这里是"沿链向上判",
-//     因为我们是从 doc.pageItems 反查, 没有树可剪。两边结论在正常文档上一致。
-function pfSnapVisible(item) {
-  var cur = item;
-  while (cur && cur.typename !== "Document") {
-    try {
-      if (cur.typename === "Layer") {
-        if (!cur.visible) return false;
-      } else if (cur.hidden) {
-        return false;
-      }
-    } catch (e) {}
-    cur = cur.parent;
-  }
-  return true;
-}
-
 // 收集当前画板范围内的可见生产对象。
+//   v12.93(性能): 原实现先把 doc.pageItems 整份枚举一遍(含组内/复合路径内的全部嵌套对象、
+//     隐藏层、辅助层)再筛掉 parent 不是 Layer 的绝大多数项 —— 几万路径的包装稿上, 光是
+//     枚举这一整份集合就慢。改为自顶向下走图层树, 只读每层的 ly.pageItems(顶层项):
+//       · 隐藏层(visible===false)整支剪掉 —— 该层及其子层里的一切对象在原 pfSnapVisible
+//         的"沿 parent 链向上判层可见"口径下本来就全部不入镜;
+//       · 辅助层(对照层)整支跳过 —— 原口径只判 it.layer 自身, 这里把它的子层也一并跳过,
+//         方向是"更严格"的等价(对照层由本插件建, 层里只有一张栅格, 不存在子层);
+//       · 子图层单独递归(ly.pageItems 不含子图层内容), 先子层后本层对象 —— 与 walkLayer
+//         同序(子层在上), 叠序口径见 pfSnapBuild 的复制循环;
+//       · 顶层对象自身 hidden 仍然要判(可见层里也能藏单个对象)。
+//     层可见性读不到时按可见处理(与原 pfSnapVisible 里 try/catch 放行同口径)。
 function pfSnapCollect(doc, area) {
   var out = [];
-  // v11.111(性能): 集合**只取一次**。
-  var all = null, n = 0;
-  try { all = doc.pageItems; n = all.length; } catch (e0) { all = null; n = 0; }
-  for (var i = 0; i < n; i++) {
-    var it = all[i];
-    try {
-      if (!it.parent || it.parent.typename !== "Layer") continue;
-      if (pfIsAuxLayer(it.layer)) continue;        // 对照层自己永不入镜
-      if (!pfSnapVisible(it)) continue;
-      if (it.typename === "PathItem" && it.guides) continue;
-      var b = it.visibleBounds;
-      if (!b || b.length < 4) continue;
-      if (!isFinite(b[0]) || !isFinite(b[1]) || !isFinite(b[2]) || !isFinite(b[3])) continue;
-      // area / b 都是 [left, top, right, bottom], AI 里 top > bottom
-      if (b[2] < area[0] || b[0] > area[2]) continue;   // 完全在左 / 右
-      if (b[1] < area[3] || b[3] > area[1]) continue;   // 完全在下 / 上
-      out.push(it);
-    } catch (e1) {}
+  function take(items) {
+    var n = 0, i, it, b, hid;
+    try { n = items.length; } catch (eN) { return; }
+    for (i = 0; i < n; i++) {
+      it = items[i];
+      try {
+        if (!it.parent || it.parent.typename !== "Layer") continue;
+        hid = false;
+        try { hid = (it.hidden === true); } catch (eH) { hid = false; }
+        if (hid) continue;
+        if (it.typename === "PathItem" && it.guides) continue;
+        b = it.visibleBounds;
+        if (!b || b.length < 4) continue;
+        if (!isFinite(b[0]) || !isFinite(b[1]) || !isFinite(b[2]) || !isFinite(b[3])) continue;
+        // area / b 都是 [left, top, right, bottom], AI 里 top > bottom
+        if (b[2] < area[0] || b[0] > area[2]) continue;   // 完全在左 / 右
+        if (b[1] < area[3] || b[3] > area[1]) continue;   // 完全在下 / 上
+        out.push(it);
+      } catch (e1) {}
+    }
   }
+  function walkLayer(ly) {
+    if (!ly) return;
+    if (pfIsAuxLayer(ly)) return;          // 对照层自己永不入镜
+    var vis = true;
+    try { vis = (ly.visible !== false); } catch (eLv) { vis = true; }
+    if (!vis) return;                      // 隐藏层整支跳过
+    try {
+      var subs = ly.layers, sLim = subs.length;
+      for (var si = 0; si < sLim; si++) walkLayer(subs[si]);
+    } catch (eLs) {}
+    try { take(ly.pageItems); } catch (eP) {}
+  }
+  try {
+    var tops = doc.layers, tLim = tops.length;
+    for (var ti = 0; ti < tLim; ti++) walkLayer(tops[ti]);
+  } catch (eTop) {}
   return out;
 }
 
@@ -6398,8 +6400,8 @@ function pfSnapBuild(opacityPct) {
     temp = ly.groupItems.add();
     temp.name = "处理前栅格临时源";
 
-    // 从后往前复制并 PLACEATBEGINNING: doc.pageItems 下标小的通常更靠前, 这样复制完
-    // 前后关系与画面一致 —— 不改视觉顺序是"原稿不动"的一部分。
+    // 从后往前复制并 PLACEATBEGINNING: src 由 pfSnapCollect 按"上层图层的在前、同层靠前的在前"
+    // 顺序收集, 倒着复制后先复制的在底 —— 前后关系与画面一致(不改视觉顺序是"原稿不动"的一部分)。
     for (var i = src.length - 1; i >= 0; i--) pfSnapDup(src[i], temp);
     if (temp.pageItems.length === 0) {
       throw new Error("对照层临时源复制为空，已停止（原稿未改动）。");
