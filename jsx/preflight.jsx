@@ -51,7 +51,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "13.00";
+var PF_BUILD = "13.01";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;

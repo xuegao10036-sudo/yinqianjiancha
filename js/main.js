@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261221-02";
+  var JS_BUILD = "20261222-01";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "13.00";
+  var JSX_BUILD = "13.01";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -33,7 +33,7 @@
     try {
       var el = document.getElementById("error");
       if (el) {
-        el.textContent = "JS运行错误: " + msg + " (行 " + line + ")";
+        el.textContent = "JS运行错误：" + msg + " (行 " + line + ")";
         el.classList.remove("hidden");
       }
     } catch (e) {}
@@ -361,10 +361,10 @@
   function tinyPt(v) {       // 当前单位的数值 -> pt
     return (TINY_UNIT === "mm") ? v / PT2MM_U : v;
   }
-  // 字号写成一行字: 阈值/样本共用。tight = 紧贴单位(卡面标题「< 6pt」), 否则带空格(样本列「4.2 pt」)
-  function sizeTxt(ptV, loose) {
+  // 字号写成一行字: 阈值/样本共用。v13.01: 全站统一「数字+单位」紧排, 不再分紧贴/带空格
+  function sizeTxt(ptV) {
     if (typeof ptV !== "number" || !isFinite(ptV)) return String(ptV);
-    return tinyDisp(ptV) + (TINY_UNIT === "mm" ? (loose ? " mm" : "mm") : (loose ? " pt" : "pt"));
+    return tinyDisp(ptV) + (TINY_UNIT === "mm" ? "mm" : "pt");
   }
   function tinyStep() { return (TINY_UNIT === "mm") ? "0.05" : "0.5"; }
   function tinyMin() { return (TINY_UNIT === "mm") ? "0.1" : "0.5"; }
@@ -1036,7 +1036,7 @@
       try {
         if (!data || !data.ok) {
           showError((data && data.error) ? data.error
-          : ("脚本执行失败。请确认扩展目录中的 jsx/preflight.jsx 存在。返回: " +
+          : ("脚本执行失败。请确认扩展目录中的 jsx/preflight.jsx 存在。返回：" +
                String(raw).substring(0, 120)));
           return;
         }
@@ -1186,7 +1186,7 @@
   function locBtnAt(n, sub, tip) {
     return '<button class="ink-loc" data-locate="' + n + '"' +
       (sub ? ' data-sub="' + sub + '"' : "") +
-      ' title="' + esc(tip || "只选中这一块的问题对象 (锁定/隐藏的只提示位置，不改状态)") + '">' +
+      ' title="' + esc(tip || "只选中这一块的问题对象(锁定/隐藏的只提示位置，不改状态)") + '">' +
       // v12.72(原话: "用我发的这个形状吧" —— 直接给了设计稿的 SVG path):
       //   v12.71 是拿她那张截图**反算拟合**的(三顶点 + 三圆角), 已经够像; 但有原始矢量就用原始的。
       //   原 path 在 "0 0 1118.91 1329.08" 的画布里, 12 段三次贝塞尔 —— 是一条**描出来的轮廓**
@@ -1694,12 +1694,12 @@
     //   (与旧 fLoc 同一口径: totalText>0 || htx || hasMissing)。
     //   ⚠ 图标用 .ink-loc(16px 盒 / 12px 图标), 与卡⑥ 块内那颗完全同款。
     var fLocBtn = (d.fonts.totalText > 0 || htx || hasMissing)
-      ? locBtnAt(3, "", "选中全部文本框 (锁定/隐藏的只提示位置，不改状态)") : "";
+      ? locBtnAt(3, "", "选中全部文本框(锁定/隐藏的只提示位置，不改状态)") : "";
     // v12.37: 「缺失字体」块单独一颗 —— 只选**用了缺失字体**的文本框(jsx n=3/sub=miss)。
     //   旧口径是这块复用 fLocBtn(选全部文本框), 未转曲态干脆不给按钮 ⇒ 卡上写着「缺失字体 2 个」
     //   却没法只把这 2 个挑出来。判据与缺失检测同源(pfIsFontMissing), 不会"卡上 2 个、按钮选 40 个"。
     var fMissBtn = hasMissing
-      ? locBtnAt(3, "miss", "选中使用了缺失字体的文本框 (锁定/隐藏的只提示位置，不改状态)") : "";
+      ? locBtnAt(3, "miss", "选中使用了缺失字体的文本框(锁定/隐藏的只提示位置，不改状态)") : "";
     if (d.fonts.outlined) {
       fLevel = hasMissing ? "bad" : "ok";
       fChip = "已转曲";
@@ -1754,7 +1754,7 @@
       // v12.32: 行尾补定位按钮, 只选溢出的这批(jsx 侧 n=3 / sub=ovs)。
       fHtml += rowHead("溢出文本框 <b class=\"bad-t\">" + ovsN + "</b> 个",
         ovsN > ovs.samples.length ? capHint("个") : "",
-        locBtnAt(3, "ovs", "选中所有溢出的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
+        locBtnAt(3, "ovs", "选中所有溢出的文本框(锁定/隐藏的只提示位置，不改状态)")) +
         '<ul class="list">' + ovs.samples.map(function (s) {
           return '<li class="kv2" title="' + esc(s.t) + "  溢出 " + s.d + " 字\">" +
             '<span class="nm">' + esc(s.t) + "</span>" +
@@ -1801,7 +1801,7 @@
       // v7.1: 去掉冗余的"发现"与"的文字"
       //   ⚠ .trunc 不再挂在 li 上(它是 white-space:nowrap + overflow:hidden,
       //     和 flex 布局打架), 省略号交给 .nm 自己降级; li 换 class="kv2"。
-      //   ⚠ 单位前统一加空格("4.2 pt"), 与分辨率行的 "170.8 ppi" 同一写法。
+      //   ⚠ 单位紧排不带空格("4.2pt"), 与分辨率行的 "170.8ppi" 同一写法(v13.01 统一)。
       // v11.61(选 B): "3 处字号小于 6pt:" -> "小于 6pt 的文本 3 处:"
       //   ⚠ 阈值 thv("tiny") 必须夹在名词里、计数用 处 —— 改文案别把阈值挪到数字旁边,
       //     否则会读成"3 处 6pt"(像是在说字号恰好 6pt)。
@@ -1820,11 +1820,11 @@
       //   ⚠ 符号用实体 &lt; 写 —— innerHTML 里裸 "<" 只要后面紧跟字母就会被当成标签
       //     ("<6pt" 会被解析成未知元素), 这里虽然有空格也不能赌。
       fHtml += rowHead("&lt; " + sizeTxt(thv("tiny")) + ' 的文本 <b class="bad-t">' + tiny.count + "</b> 处", tinyHint,
-        locBtnAt(3, "tiny", "选中字号 < " + sizeTxt(thv("tiny")) + " 的文本框 (锁定/隐藏的只提示位置，不改状态)")) +
+        locBtnAt(3, "tiny", "选中字号 < " + sizeTxt(thv("tiny")) + " 的文本框(锁定/隐藏的只提示位置，不改状态)")) +
         '<ul class="list">' + tiny.samples.map(function (s) {
-          return '<li class="kv2" title="' + esc(s.t) + "  " + sizeTxt(s.pt, true) + '">' +
+          return '<li class="kv2" title="' + esc(s.t) + "  " + sizeTxt(s.pt) + '">' +
             '<span class="nm">' + esc(s.t) + '</span>' +
-            '<span class="vl">' + sizeTxt(s.pt, true) + "</span></li>";
+            '<span class="vl">' + sizeTxt(s.pt) + "</span></li>";
         }).join("") + "</ul>";
       // v11.66(P1): 补量词 —— "小字号 3" -> "小字号 3 处"(与"叠印 2 处"同词)
       tinyChip = chip("bad", "小字号 " + tiny.count);
@@ -1860,8 +1860,8 @@
     if (d.fonts.totalText > 0 || htx) {
       fHtml += '<div class="action-row">' +
         '<div class="chk-row">' +
-        '<label class="chk" title="显示隐藏图层，并取消对象级隐藏(Ctrl+3)"><input type="checkbox" id="chkShowAll"> 显示全部</label>' +
-        '<label class="chk" title="解锁图层，并解除对象级锁定(Ctrl+2)与锁定组"><input type="checkbox" id="chkUnlockAll"> 解锁全部</label>' +
+        '<label class="chk" title="显示隐藏图层，并取消对象级隐藏"><input type="checkbox" id="chkShowAll"> 显示全部</label>' +
+        '<label class="chk" title="解锁图层，并解除对象级锁定与锁定组"><input type="checkbox" id="chkUnlockAll"> 解锁全部</label>' +
         '</div>' +
         '<button class="btn-action" id="btnOutline">一键转曲</button>' +
         '</div>';
@@ -1945,7 +1945,7 @@
       //   ② 段 2 的标题行也是 .ink-block, 它前面是 <ul>, 于是自动拿到 8px 上边距,
       //      两段之间不需要新加 CSS 就能分开(用 .row-head 的话这里只剩 1px)。
       iHtml = '<div class="ink-block"><span class="row-t">' + srcRow + "</span>" +
-        (linkedN > 0 ? locBtnAt(4, "", "只选中未嵌入的链接图片 (锁定/隐藏的只提示位置，不改状态)") : "") +
+        (linkedN > 0 ? locBtnAt(4, "", "只选中未嵌入的链接图片(锁定/隐藏的只提示位置，不改状态)") : "") +
         "</div>";
     }
     if (im.linked && im.linked.length) {
@@ -1971,7 +1971,7 @@
         (lowN ? "warn-t" : "good") + "'>" + lowN + "</b> 张 · 达标 <b class='good'>" + (rs.okCount || 0) + "</b> 张" +
         (rsUnknown > 0 ? " · 无法判定 <b class='warn-t'>" + rsUnknown + "</b> 张" : "") +
         "</span>" +
-        (lowN > 0 ? locBtnAt(5, "", "只选中分辨率偏低的图片 (锁定/隐藏的只提示位置，不改状态)") : "") +
+        (lowN > 0 ? locBtnAt(5, "", "只选中分辨率偏低的图片(锁定/隐藏的只提示位置，不改状态)") : "") +
         (rsHint ? '<span class="row-h">' + esc(rsHint) + "</span>" : "") + "</div>";
       if (rs.samples.length) {
         // v5.0: 文件名先 URL 解码再截断显示;完整名放 title(悬停可查)
@@ -1979,10 +1979,10 @@
           var full = decodeImgName(s.name);
           // v11.82: 不再 JS 硬截断(原 truncName(full, 34)), 交给 CSS `.trunc` 按像素宽省略。
           var ppiShow = (typeof s.ppi === "number" && isFinite(s.ppi)) ? (Math.round(s.ppi * 10) / 10) : s.ppi;
-          // v11.57: 两列 + 单位前留空格, 与字号块同一套(详见上方字号那条)。
-          return '<li class="kv2" title="' + esc(full) + "  " + ppiShow + ' ppi">' +
+          // v11.57: 两列 + 单位前留空格, 与字号块同一套。v13.01: 改紧排 "170.8ppi"。
+          return '<li class="kv2" title="' + esc(full) + "  " + ppiShow + 'ppi">' +
             '<span class="nm">' + esc(full) + '</span>' +
-            '<span class="vl">' + ppiShow + " ppi</span></li>";
+            '<span class="vl">' + ppiShow + "ppi</span></li>";
         }).join("") + "</ul>";
       }
       // v6.9: 样本截断提示按用户要求删除
@@ -2096,16 +2096,16 @@
     if (rbN > 0) {
       blocks += '<div class="action-row">' +
         '<div class="chk-row">' +
-        '<label class="chk" title="转换前先解锁图层、对象级锁定(Ctrl+2)与锁定组；隐藏对象一律不碰"><input type="checkbox" id="chkRbUnlock"> 解锁全部</label>' +
+        '<label class="chk" title="转换前先解锁图层、对象级锁定与锁定组；隐藏对象一律不碰"><input type="checkbox" id="chkRbUnlock"> 解锁全部</label>' +
         '</div>' +
         // v11.114(选 A): title 里点明「四色黑」与上面「油墨总量>300」是**两条线** ——
         //   问过"为什么外面检测 >300、转单黑却按 >320"。答案是这两个数管的不是一件事:
         //   300 是「要不要报给你看」的检测线, 另一个是「能不能安全地一键转单黑」的判断线。
         //   ⚠ **不要再硬编码这个数**: 前端现在有它的镜像(TH_KEYS 末位), 写死必然与设置又走散。
         '<button class="btn-action" id="btnRbK100" title="与上面的「油墨总量 > ' + thv("inkWarn") +
-        '」是两条线：四色黑只看 C+M+Y+K 之和是否 >=' + thv("rbSum") +
+        '」是两条线：四色黑只看 C+M+Y+K 之和是否 ≥' + thv("rbSum") +
         '%，不看单个通道的深浅(这个数在设置里可改)。本按钮处理 ' + rbN +
-        ' 处填充/描边 (含文字描边)，转为 C0 M0 Y0 K100；只改颜色，不改叠印">四色黑转单黑</button>' +
+        ' 处填充/描边(含文字描边)，转为 C0 M0 Y0 K100；只改颜色，不改叠印">四色黑转单黑</button>' +
         '</div>';
     }
 
@@ -2178,7 +2178,7 @@
     // v12.20: 定位按钮从卡头下移到正文 —— 两版叠印卡各一颗, 都落在各自的统计行末尾
     //   (简洁版「共 N 处叠印 …」行尾 / 分级版「需处理叠印」行内)。无叠印则不给。
     var oLocBtn = ovpN > 0
-      ? locBtnAt(7, "", "选中全部带叠印的对象 (锁定/隐藏的只提示位置，不改状态)") : "";
+      ? locBtnAt(7, "", "选中全部带叠印的对象(锁定/隐藏的只提示位置，不改状态)") : "";
     if (ovpN > 0) {
       oLevel = "bad";
       // v10.22: 徽标并单枚(要求, 参考分级版"需处理 N · 正常 N"形态) ——
@@ -2206,7 +2206,7 @@
       //   危害说明移入该段的 title, 不再占用卡片高度。
       oHtml += '<div class="action-row">' +
         '<div class="chk-row">' +
-        '<label class="chk" title="清除前先解锁图层、对象级锁定(Ctrl+2)与锁定组；隐藏对象一律不碰"><input type="checkbox" id="chkOvpUnlock"> 解锁全部</label>' +
+        '<label class="chk" title="清除前先解锁图层、对象级锁定与锁定组；隐藏对象一律不碰"><input type="checkbox" id="chkOvpUnlock"> 解锁全部</label>' +
         '</div>' +
         '<button class="btn-action" id="btnOvpClear">一键清除叠印</button>' +
         '</div>';
@@ -2298,7 +2298,7 @@
         (tHasAddK100
           ? '<label class="chk" title="为单黑(C0 M0 Y0 K100)对象的填充与描边新增叠印；全局印刷色按实际 CMYK 参与判定"><input type="checkbox" id="tChkAddK100"> 单黑加叠印</label>'
           : "") +
-        '<label class="chk" title="执行前先解锁全部图层、对象级锁定(Ctrl+2)与锁定组；隐藏对象一律不碰"><input type="checkbox" id="tChkOvpUnlock"> 解锁全部</label>' +
+        '<label class="chk" title="执行前先解锁全部图层、对象级锁定与锁定组；隐藏对象一律不碰"><input type="checkbox" id="tChkOvpUnlock"> 解锁全部</label>' +
         '</div><button class="btn-action" id="tBtnOvpApply">执行勾选项</button></div>';
     }
     // v11.101: 与简洁版同步 —— 这句「隐藏对象与图层不参与叠印检查。」删掉(确认框里已有)。
@@ -2410,7 +2410,7 @@
         cHtml = '<div class="row-head has-loc"><span class="row-t">游离点 <b class="warn-t">' + nStray +
           '</b> 个 · 未上色对象 <b class="warn-t">' + nUnp + '</b> 个 · 空文本 <b class="warn-t">' + nTxt +
           "</b> 个。</span>" +
-          locBtnAt(9, "", "选中游离点 / 未上色对象 / 空文本 (锁定/隐藏的只提示位置，不改状态)") + "</div>";
+          locBtnAt(9, "", "选中游离点 / 未上色对象 / 空文本(锁定/隐藏的只提示位置，不改状态)") + "</div>";
         if ((cl.spaceOnly || 0) > 0) {
           cHtml += '<div class="sp-line">空文本中纯空格 <b class="warn-t">' + cl.spaceOnly + "</b> 个。</div>";
         }
@@ -2617,7 +2617,7 @@
         //   title 里带上当前档的实际参数, 想深究的人悬停就能看到数字。
         var dp = diffParams();
         sHtml += '<div class="trap-row"><label class="trap-lb">灵敏度</label>' +
-          '<span class="ovp-seg" id="diffSeg" title="当前: 阈值 ' + dp.th +
+          '<span class="ovp-seg" id="diffSeg" title="当前：阈值 ' + dp.th +
           ' · 块命中 ' + dp.hit + ' · 最小块 ' + dp.minb +
           '(阈值/块命中/最小块越大 = 判定越钝、框越少)">' +
           '<i data-s="0"' + (DIFF_SEN === 0 ? ' class="on"' : '') + '>少圈</i>' +
@@ -2702,7 +2702,7 @@
   function actFailMsg(data, raw) {
     return (data && data.error)
       ? data.error
-    : ("操作失败。返回: " + String(raw).substring(0, 120));
+    : ("操作失败。返回：" + String(raw).substring(0, 120));
   }
 
   function execAction(jsxFns, successMsg) {
@@ -2834,15 +2834,15 @@
   // 自定义确认框(替代原生 confirm: 原生无法改配色/按钮文字/字号)
   // 黑色主题 + 中文大按钮; 回车=确定, Esc=取消
   // v9.9: 第三参 title —— 标题按场景给(确认转曲 / 确认嵌入 / 确认清除叠印), 缺省仍为"提示"
-  // v12.45: 确认框正文里的关键信息标黄 —— 数量(带单位)、快捷键、"会直接修改文档" 走琥珀,
+  // v12.45: 确认框正文里的关键信息标黄 —— 数量(带单位)、"会直接修改文档" 走琥珀,
   //   "不可撤销 / 无法恢复" 走红。规则驱动而不是逐句加标记: 文案改了照样生效。
-  //   ⚠ 必须先转义再包 span(文案里有 % 与 >= 这类字符), 否则会被当成标签解析。
+  //   ⚠ 必须先转义再包 span(文案里有 % 与 < 这类字符), 否则会被当成标签解析。
+  // v13.01: 删掉快捷键(Ctrl+数字)文案与对应高亮规则 —— 全站不再提快捷键
   function dlgMark(msg) {
     var s = String(msg == null ? "" : msg)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     s = s.replace(/(\d+(?:\.\d+)?(?:\s*[~-]\s*\d+(?:\.\d+)?)?)(\s*)(个|处|张|项|%|mm|pt|ppi)/g,
                   '<span class="hl">$1$2$3</span>');
-    s = s.replace(/Ctrl\+\d(?:\/锁定组)?/g, '<span class="hl">$&</span>');
     s = s.replace(/会直接修改文档/g, '<span class="hl">$&</span>');
     s = s.replace(/不可撤销|无法恢复|无法撤销|会被删掉/g, '<span class="hl-bad">$&</span>');
     return s;
@@ -2885,7 +2885,7 @@
     execJsx("pfDocKey();", function (d) {
       if (!d || !d.ok || !d.key) { if (runAction) runAction(); return; }  // 探针失败: 不阻断业务
       if (lastDocKey && d.key !== lastDocKey) {
-        showError("检测到文档已切换，为免误改，操作已取消。请重新点按并确认。");
+        showError("检测到文档已切换，为免误改，操作已取消。请重新点击并确认。");
         return;
       }
       if (runAction) runAction();
@@ -2896,9 +2896,9 @@
     var showAll = $("chkShowAll") ? $("chkShowAll").checked : CHK_SHOW;
     var unlockAll = $("chkUnlockAll") ? $("chkUnlockAll").checked : CHK_UNLOCK;
     var action = "";
-    if (unlockAll && showAll) action = "将解锁全部图层与锁定对象(Ctrl+2/锁定组)，并显示隐藏图层与隐藏对象(Ctrl+3)，然后转曲文档中全部文字。";
+    if (unlockAll && showAll) action = "将解锁全部图层与锁定对象(含锁定组)，并显示隐藏图层与隐藏对象，然后转曲文档中全部文字。";
     else if (showAll) action = "将显示全部图层与隐藏对象(不解锁)，然后转曲其中可见且未锁定的文字。";
-    else if (unlockAll) action = "将解锁全部图层与锁定对象(Ctrl+2/锁定组)，不改动显示状态，然后转曲其中可见的文字。";
+    else if (unlockAll) action = "将解锁全部图层与锁定对象(含锁定组)，不改动显示状态，然后转曲其中可见的文字。";
     else action = "将只转曲本就可见且未锁定的文字，不改动图层与对象状态。";
     // v11.104: 补一句"符号定义内的文字也会转曲" —— pfOutlineAll 会下钻符号定义源,
     //   一次转曲影响该符号的所有实例, 与"删隐藏对象"完全同型的坑, 那处 v11.94 已补, 这里补上。
@@ -2971,8 +2971,8 @@
   function onOvpClear() {
     var uAll = CHK_OVP_UNLOCK;
     customConfirm("将关闭文档中全部叠印(文字与图形、填充与描边)。" +
-      (uAll ? "\n已勾选「解锁全部」: 会先解锁全部图层与锁定对象(Ctrl+2/锁定组)，其叠印一并清除。"
-          : "\n未勾选「解锁全部」: 锁定或隐藏的对象会跳过，其状态一律不改动。") +
+      (uAll ? "\n已勾选「解锁全部」：会先解锁全部图层与锁定对象(含锁定组)，其叠印一并清除。"
+          : "\n未勾选「解锁全部」：锁定或隐藏的对象会跳过，其状态一律不改动。") +
       "\n隐藏对象与图层不参与叠印检查，本操作也不会改动它们。" +
       "\n此操作会直接修改文档，确定继续？", function () {
       // v10.35: 同上
@@ -3015,7 +3015,7 @@
     if (doW) calls.push("pfClearWhiteOverprint(" + uT + ");");
     if (doK) calls.push("pfAddK100Overprint(" + (doW ? false : uT) + ");");
     if (!calls.length) { showNotice("请先勾选要执行的规则(清除需处理叠印、单黑加叠印)。"); return; }
-    customConfirm("将按勾选依次执行:\n" +
+    customConfirm("将按勾选依次执行：\n" +
       (doW ? "· 清除需处理叠印(纯白 + 彩色)\n" : "") +
       (doK ? "· 为单黑(C0 M0 Y0 K100)对象新增叠印\n" : "") +
       (uT ? "· 执行前先解锁全部图层与锁定对象\n" : "") +
@@ -3033,7 +3033,7 @@
   //     (pfRichBlackChk)算"改了 N 处", 避免"报 5 改 3"。
   function onRbToK100() {
     var uT = $("chkRbUnlock") ? $("chkRbUnlock").checked : CHK_RB_UNLOCK;
-    customConfirm("将把四色黑(C+M+Y+K 之和 >= " + thv("rbSum") + "%)转为单黑:\n" +
+    customConfirm("将把四色黑(C+M+Y+K 之和 ≥ " + thv("rbSum") + "%)转为单黑：\n" +
       "· 填充/描边改为 C0 M0 Y0 K100\n" +
       "· 只改颜色，叠印状态不动(要加/清叠印请用上面的叠印卡)\n" +
       "· 文字填充与文字描边都算；专色、RGB、渐变、图案一律不动\n" +
@@ -3054,7 +3054,7 @@
     //   删掉里面的隐藏对象(卡② 的隐藏计数本来就含这部分, 不删就会"报 N 删 M")。
     var nHidDel = 0;
     try { nHidDel = (LAST_SCAN && LAST_SCAN.hidden && LAST_SCAN.hidden.itemCount) || 0; } catch (eHN) {}
-    customConfirm("将删除可见图层内的" + (nHidDel > 0 ? nHidDel + " 个" : "") + "隐藏对象(隐藏组、Ctrl+3 隐藏的对象)。\n" +
+    customConfirm("将删除可见图层内的" + (nHidDel > 0 ? nHidDel + " 个" : "") + "隐藏对象(隐藏组、单独隐藏的对象)。\n" +
       "隐藏图层及其中的对象一律保留，不会被删除。\n" +
       "若隐藏对象位于符号定义内，删除会同时影响该符号的所有实例。\n" +
       "此操作不可撤销，确定继续？", function () {
@@ -3079,7 +3079,7 @@
     if (s1) who.push("游离点" + (clN("stray") > 0 ? " " + clN("stray") + " 个" : ""));
     if (s2) who.push("未上色对象" + (clN("unpainted") > 0 ? " " + clN("unpainted") + " 个" : ""));
     if (s3) who.push("空文本" + (clN("emptyText") > 0 ? " " + clN("emptyText") + " 个" : ""));
-    customConfirm("将清理: " + who.join("、") + "。\n" +
+    customConfirm("将清理：" + who.join("、") + "。\n" +
       "含隐藏与锁定的对象，全部一并清理。\n" +
       "此操作不可撤销，确定继续？", function () {
       docGuard(function () {
@@ -3163,10 +3163,10 @@
       nGd = (LAST_SCAN && LAST_SCAN.gradient && LAST_SCAN.gradient.unused) || 0;
       nPt = (LAST_SCAN && LAST_SCAN.pattern && LAST_SCAN.pattern.unused) || 0;
     } catch (eUC) {}
-    customConfirm("将删除文档中没有任何对象在使用的资产:\n" +
-      "· 色板 " + nSw + " 个: 保留系统四项(无、套版色、黑、白)与所有在用颜色；\n" +
-      "· 渐变 " + nGd + " 个: 删除未被任何对象引用的渐变；\n" +
-      "· 图案 " + nPt + " 个: 删除未被任何对象引用的图案。\n" +
+    customConfirm("将删除文档中没有任何对象在使用的资产：\n" +
+      "· 色板 " + nSw + " 个：保留系统四项(无、套版色、黑、白)与所有在用颜色；\n" +
+      "· 渐变 " + nGd + " 个：删除未被任何对象引用的渐变；\n" +
+      "· 图案 " + nPt + " 个：删除未被任何对象引用的图案。\n" +
       "颜色组不会被删除(避免误删组内色板)。\n" +
       "判定范围含隐藏与锁定对象、组与复合路径、文字字符色。\n" +
       "此操作不可撤销，确定继续？", function () {
@@ -3203,11 +3203,11 @@
                         ((st0.cmykAdj || 0) - (st0.cmykAdjDone || 0));
     } catch (eST0) { leftN = 0; }
     customConfirm((leftN > 0
-        ? "将在 " + leftN + " 个对象上加同色描边 + 描边叠印:\n"
-      : "将自动选中「需加描边的专色 + 贴着专色的四色」，并给它们加同色描边 + 描边叠印:\n") +
-      "· 描边宽 " + w + " mm(" +
+        ? "将在 " + leftN + " 个对象上加同色描边 + 描边叠印：\n"
+      : "将自动选中「需加描边的专色 + 贴着专色的四色」，并给它们加同色描边 + 描边叠印：\n") +
+      "· 描边宽 " + w + "mm(" +
         (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩(因此这一处的陷印不成立)"
-                         : "居中：外扩 " + half + " mm、内缩 " + half + " mm") + ")\n" +
+                         : "居中：外扩 " + half + "mm、内缩 " + half + "mm") + ")\n" +
       "· 只贴白/空白的专色、白色块、纯四色、渐变图案、文字一律不动\n" +
       "· 已有描边的对象不动(换了对齐方式也只对新建的生效)\n" +
       "· 锁定 / 隐藏的对象跳过\n" +
@@ -3233,11 +3233,11 @@
     var w = trapWidth();
     var al = trapAlign();
     var half = Math.round(w * 50) / 100;
-    customConfirm("将对当前选中的路径加描边叠印:\n" +
-      "· 已有描边的: 只开描边叠印(颜色 / 宽度 / 对齐一个字都不改)\n" +
-      "· 没有描边的: 按填充同色新建一条, 宽 " + w + " mm(" +
-        (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩" : "居中：外扩 " + half + " mm") + ") + 描边叠印\n" +
-      "· 无填充、白色、渐变图案、单黑、文字、锁定隐藏 一律跳过\n" +
+    customConfirm("将对当前选中的路径加描边叠印：\n" +
+      "· 已有描边的：只开描边叠印(颜色 / 宽度 / 对齐一个字都不改)\n" +
+      "· 没有描边的：按填充同色新建一条，宽 " + w + "mm(" +
+        (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩" : "居中：外扩 " + half + "mm") + ") + 描边叠印\n" +
+      "· 无填充、白色、渐变图案、单黑、文字、锁定隐藏一律跳过\n" +
       "此操作会直接修改文档，确定继续？", function () {
       docGuard(function () {
         execAction("pfSpotTrapSel(" + w + ", '" + al + "');", "描边叠印完成。");
@@ -3526,7 +3526,7 @@
         its[i].className = (its[i] === el) ? "on" : "";
       }
       var dp = diffParams();
-      seg.title = "当前: 阈值 " + dp.th + " · 块命中 " + dp.hit + " · 最小块 " + dp.minb +
+      seg.title = "当前：阈值 " + dp.th + " · 块命中 " + dp.hit + " · 最小块 " + dp.minb +
         "(阈值/块命中/最小块越大 = 判定越钝、框越少)";
     }
     showNotice("灵敏度已切到" + (sNum === 0 ? "「少圈」" : sNum === 1 ? "「标准」" : "「多圈」") +
@@ -3551,7 +3551,7 @@
       var a = diffReadB64(data.a), b = diffReadB64(data.b);
       if (!a || !b) {
         diffBusy = false;
-        showError("读取导出的 PNG 失败。路径: " + data.a);
+        showError("读取导出的 PNG 失败。路径：" + data.a);
         return;
       }
       diffLoadImg(a, function (ia) {
@@ -3560,7 +3560,7 @@
           if (!ib) { diffBusy = false; showError("第二张图解码失败。"); return; }
           var out = null;
           try { out = diffBoxes(ia, ib, data.rect, data.scale); }
-          catch (e1) { diffBusy = false; showError("比对出错: " + e1.message); return; }
+          catch (e1) { diffBusy = false; showError("比对出错：" + e1.message); return; }
           if (!out) { diffBusy = false; showError("比对结果为空。"); return; }
           // ⚠ 即使一处都没变也要调 pfDiffDraw("") —— 它的职责是"先删旧层再画",
           //   不调的话上一次的红框会留在画布上, 看起来像"这次又变了"。
