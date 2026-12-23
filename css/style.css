@@ -70,8 +70,10 @@ button, input { font-family: inherit; }
 /* v10.3: 10 -> 11px(全站最小档取消, 10px 只剩页脚一处) */
 /* v12.91: 顶栏多了刷新键, 窄面板(≤300px)下标题会被挤到换行、把顶栏撑高 ——
    .tname / .ver 各自补 nowrap + 省略号(必须分开写: 回归用 `\.ver\s*\{` 挑规则, 合并选择器会挑错), 顶栏恒 61px。 */
-.ver { font-size: 12px; color: #9c9c9c; font-weight: 400; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* v10.38: 面板名跟版本号同款 —— 灰 #8a8a8a / 同字号 11px / 同字重 400(雪糕要求视觉统一) */
+.ver { font-size: 12px; color: #9c9c9c; font-weight: 400; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+/* 版本号点击跳 GitHub 仓库(ID/链接行为在 main.js bootPanel 里挂, 不改上面的 span 结构) */
+.ver:hover { color: #eeeeee; text-decoration: underline; }
+/* 面板名与版本号同款: 灰 #9c9c9c / 12px / 400 */
 .tname { font-size: 12px; color: #9c9c9c; font-weight: 400; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* v12.91: 到 280px 以下标题只剩一两个字(「印..」), 不如让位 —— 标题隐藏, 动作区仍贴右 */
 @media (max-width: 280px) { .title { display: none; } .top-actions { margin-left: auto; } }
@@ -84,7 +86,7 @@ button, input { font-family: inherit; }
        不取高度**: 顶栏 61px = 10 + 40 + 10 + 1px 底边线, 按钮一高整个首屏就压。
      ⚠ 齿轮按钮(.btn-gear)不跟 —— 它是透明无边的图标按钮, 与主行动按钮本就不同角色。 */
 .btn {
-  background: #212121;
+  background: #1f1f21;
   color: #eeeeee;
   /* v11.59: 描边用 **内阴影** 而不是 border。真 border 会占盒模型 1px ⇒ 按钮 40 -> 42、
      顶栏 61 -> 63、body 的 padding-top:61 立刻压住首屏 2px, 还要连带改 padding 和
@@ -111,7 +113,7 @@ button, input { font-family: inherit; }
 /* v11.11: hover 由蓝系 #4a78d6 改为中性灰；v11.13: 方案 B —— #4a4a4a -> #3a3a3a
    v11.59(雪糕给截图指定): 底 #3a3a3a -> #2c2c2e, 描边同步提亮 #4a4a4a -> #4a4a4a。 */
 .btn:hover {
-  background: #2f2f2f; box-shadow: inset 0 0 0 1px #4e4e4e; }
+  background: #2c2c2e; box-shadow: inset 0 0 0 1px #4e4e4e; }
 /* v11.59: 底色由 #232325 压到 #1a1a1c —— 常态压暗到 #212121 后, 原来的 #232325 反而
    **比常态更亮**, 违反 v11.13「禁用必须比常态更暗」; 描边同步压到 #2e2e30(比常态暗一档)。 */
 .btn:disabled {
@@ -288,7 +290,7 @@ label.chk input[type="checkbox"] {
   white-space: pre-line;
   word-break: break-all;
 }
-/* v12.45(雪糕): 确认框正文的关键信息标黄(数量/快捷键/会改文档 = 琥珀; 不可撤销 = 红)。
+/* v12.45: 确认框正文的关键信息标黄(数量/会改文档 = 琥珀; 不可撤销 = 红); v13.01 起快捷键规则已删。
    颜色沿用卡⑥ 的语义色, 不与卡面另开一套。⚠ 只作用于 .modal-msg 内的 span, 不动正文色。 */
 .modal-msg .hl { color: #e8b93e; }
 .modal-msg .hl-bad { color: #f06a55; }
@@ -347,7 +349,10 @@ label.chk input[type="checkbox"] {
 /* v11.37(雪糕): 设置弹层标题补左右 10px。
    ⚠ 必须限定 .set-modal: 确认框的 .modal-msg 没有左右内距, 全局给 .modal-title
      加 padding 会让标题(31)与正文(21)错开, 把好的那个改坏。 */
-.set-modal .modal-title { padding: 0 10px; }
+.set-modal .modal-title { padding: 0 10px; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; column-gap: 8px; }
+/* 弹层内提示位(z-index:1000 黑罩会盖住底部 .notice, 重置默认等提示改放标题右侧); 空文本时宽 0 不挤标题 */
+.set-tip { font-size: 12px; font-weight: 400; color: #e8b93e; }
+.set-tip.err { color: #f48771; }
 
 /* v10.0: 顶栏右侧动作区(设置齿轮 + 开始检查),与按钮同高对齐 */
 .top-actions { display: inline-flex; align-items: center; gap: 8px; flex: none; }

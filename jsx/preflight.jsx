@@ -1,11 +1,11 @@
 // ============================================================
 // 印前检查宿主脚本
 // 运行于 Illustrator ExtendScript 环境,由 CEP 面板调用
-// 入口函数: runPreflight()  返回 JSON 字符串
-//   · 缺失字体占位条目: AI 会把文档引用的缺失字体也放进 app.textFonts(只有名字可用,
+// 入口函数：runPreflight()  返回 JSON 字符串
+//   · 缺失字体占位条目：AI 会把文档引用的缺失字体也放进 app.textFonts(只有名字可用,
 //     family/style 为空), 建表时必须给这类条目打 ph 标记, 否则缺失字体会被"洗白"、
-//     不报缺失(v5.13 真机确诊)。判定口径: 不在表里 **或** 仅为占位条目, 都算缺失。
-//   · 叠印: 文字**没有** pageItem 级 fillOverprint/strokeOverprint(AI 28.0.0 真机实测),
+//     不报缺失(v5.13 真机确诊)。判定口径：不在表里 **或** 仅为占位条目, 都算缺失。
+//   · 叠印：文字**没有** pageItem 级 fillOverprint/strokeOverprint(AI 28.0.0 真机实测),
 //     只能读字符级 textRange.characterAttributes.overprintFill / overprintStroke。
 
 // ExtendScript 无原生 JSON,且读取未声明的 JSON 标识符会直接报错,
@@ -19,7 +19,7 @@ function pfStringify(value) {
     return String(s).replace(/["\\\u0000-\u001f\u0080-\uffff]/g, function (c) {
       var m = ESC[c];
       if (m) return m;
-      // ⚠ 必须补足 4 位十六进制: 0x10~0x1F 直接拼 "\u000"+h 会得到 5 位(如 \u0001f), 仍非法。
+      // ⚠ 必须补足 4 位十六进制：0x10~0x1F 直接拼 "\u000"+h 会得到 5 位(如 \u0001f), 仍非法。
       return "\\u" + ("0000" + c.charCodeAt(0).toString(16)).slice(-4);
     });
   }
@@ -50,8 +50,8 @@ function pfStringify(value) {
   return ser(value);
 }
 
-// JSX 构建号: 随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "13.01";
+// JSX 构建号：随每次改动递增,并随每个返回值下发。
+var PF_BUILD = "13.02";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -70,7 +70,7 @@ var PF_TH_DEF = {
   inkWarn: 300,  // 油墨总量超过此值算超标(红)           <- 原 INK_WARN
   // v12.14(选 C): 四色黑判断线提成可调项, 默认 330(原写死 320)。
   //   320 那条线只管「要不要报出来」, 330 这条管「能不能安全地一键转单黑」, 职责不同。
-  //   ⚠ 与 inkOk 绑定一条不变量: rbSum 必须 > inkOk, 否则整张稿子都会被转单黑
+  //   ⚠ 与 inkOk 绑定一条不变量：rbSum 必须 > inkOk, 否则整张稿子都会被转单黑
   //     (见 pfThApply 末尾的回落)。
   rbSum: 330,    // C+M+Y+K 之和达此值判四色黑(可转单黑)
   reso: 300,     // 图片有效分辨率低于此值(ppi)判偏低    <- 原 RESO_MIN
@@ -89,7 +89,7 @@ var PT2MM = 0.3527777778;     // 1 pt = 0.3528 mm
 var MMPT = 2.8346456693;      // 1 mm = 2.8346 pt
 // v11.39: 父链 / 树递归的深度上限收成一处。
 //   ⚠ 别往下调 —— 64 是 v11.33 为深层组刻意放的; 也别往上加, 再深就是损坏文档了。
-//   ⚠ 三处 `depth > 8` 不并入: 那是"符号内再套符号"的层级上限, 语义不同, 有意保持小值。
+//   ⚠ 三处 `depth > 8` 不并入：那是"符号内再套符号"的层级上限, 语义不同, 有意保持小值。
 var PF_MAX_DEPTH = 64;
 
 // ============================================================
@@ -107,11 +107,11 @@ var PF_MAX_DEPTH = 64;
 //   ⚠⚠ 这一层必须被**所有**检查与动作排除(pfIsAuxLayer): 它是一张满版栅格 —— 一旦被扫到,
 //     卡④ 会多算一张"嵌入位图"、卡① 会读它的边界(空画板凭空有出血)、卡⑥/⑧ 会把它的
 //     fillColor 收进"在用色"(未使用色板判定直接错)。
-//   ⚠ 刻意不做「删除对照层」按钮: 删一个"请勿编辑"的层在 AI 图层面板里两秒的事, 而面板上
+//   ⚠ 刻意不做「删除对照层」按钮：删一个"请勿编辑"的层在 AI 图层面板里两秒的事, 而面板上
 //     多一颗删除键就多一条"手滑点错"的路径。
 var PF_SNAP_NAME = "对照-处理前(请勿编辑)";
 // v11.105: 对照差分的红框画在这个图层里 —— 独立一层, 可整体删除/重画, 不碰对照图本身。
-//   名字带"(可删)"是给用户看的: 这是标记层, 删了不影响任何东西。
+//   名字带"(可删)"是给用户看的：这是标记层, 删了不影响任何东西。
 var PF_DIFF_LAYER = "对照-差异(可删)";
 // 当前画板四周外扩(mm): 覆盖标签 3mm / 礼盒 5mm 的常规出血 —— 只按画板矩形裁会把出血区
 //   一起裁掉, 对照时就看不出血位对不对。取得比常见出血大一档, 宁可多带 2mm 空白。
@@ -125,12 +125,26 @@ var PF_SNAP_OP_MIN = 5;      // 0 等于隐形但仍在文档里参与计算, �
 var PF_SNAP_OP_MAX = 95;     // 100 会把稿子完全盖掉, 对照就失效了
 var PF_SNAP_RT_NAME = "处理前栅格对照";
 var PF_SNAP_TAG = "prepress:before-raster:v2";   // 与自动制版同 tag, 便于跨面板识别同一层
+// v13.02: 重建时新层先用的临时名 —— 新层建好并核验通过后才删旧层、改名成 PF_SNAP_NAME
+var PF_SNAP_TMP_NAME = "对照-处理前(临时)";
 
-// 是否为"辅助层"(对照层) —— 全站唯一的判定入口。
-//   所有图层级遍历(walkLayer / 收色 / 清理 / 专色 / 解锁 / 删隐藏)都必须先过这一关。
-//   读取失败按 false(不是辅助层)处理: 宁可多扫一遍, 也不要因为读不到名字就把用户真实图层
+// 是否为"辅助层"(对照层 / 差异红框层 —— 面板自己产生、一律不参与检查与动作的图层),
+//   全站唯一的排除判定入口。
+//   v13.02: 除对照层(PF_SNAP_NAME)外, 把差异红框层(PF_DIFF_LAYER)也纳入 —— 那一层里是面板
+//     画的品红 1.5pt 描边矩形, 不是生产图元。不排除的话：主扫描会把它收进油墨样本/在用色,
+//     「建立/重建处理前对照」更会把它一起栅格进去(基准图被烙上旧红框 ⇒ 之后每次比对都在
+//     旧红框位置报"变化")。
+//   ⚠ 只找"对照层本身"的地方(如 pfSnapFind)请用 pfIsSnapLayer —— 别用本函数, 那会把红框层
+//     当成对照层。
+//   所有图层级遍历(walkLayer / 收色 / 清理 / 专色 / 解锁 / 删隐藏 / 快照收集)都必须先过这一关。
+//   读取失败按 false(不是辅助层)处理：宁可多扫一遍, 也不要因为读不到名字就把用户真实图层
 //   跳过 —— 漏扫等于凭空造数据, 比多扫危险得多。
 function pfIsAuxLayer(ly) {
+  if (!ly) return false;
+  try { var nm = ly.name; return nm === PF_SNAP_NAME || nm === PF_DIFF_LAYER; } catch (e) { return false; }
+}
+// 是否就是「对照-处理前」层本身(v13.02 从 pfIsAuxLayer 拆出：pfSnapFind 只认这一种)
+function pfIsSnapLayer(ly) {
   if (!ly) return false;
   try { return ly.name === PF_SNAP_NAME; } catch (e) { return false; }
 }
@@ -148,10 +162,10 @@ var INK_OK = PF_TH_DEF.inkOk;
 var INK_WARN = PF_TH_DEF.inkWarn;
 var RESO_MIN = PF_TH_DEF.reso;
 // v11.47: 分辨率判定加 **0.5% 容差**（300 → 298.5 即达标）—— 阈值比较一律走 pfResoLow()。
-//   缘起: v11.46 查清"300 也被选中"是显示取整骗人(299.75 被 Math.round 成 300),
+//   缘起：v11.46 查清"300 也被选中"是显示取整骗人(299.75 被 Math.round 成 300),
 //   当时没加容差(v8.1 定过"299.x 必须照实报")。2026-10-27 明确拍板:
 //   "299.x 也该算达标" ⇒ 加容差, 并同步改 v8.1 / v10.8 两条旧断言。
-//   ⚠ 比较式只留一份: 检查端(resoCheck)与定位端(卡⑤)都调 pfResoLow() ——
+//   ⚠ 比较式只留一份：检查端(resoCheck)与定位端(卡⑤)都调 pfResoLow() ——
 var RESO_TOL_PCT = 0.005;
 
 // 阈值表浅拷贝(全是数字, 逐个列出而不是 for-in —— 免得把原型链上的东西带出去)
@@ -167,7 +181,7 @@ function pfThDefaults() {
 }
 // v10.2: 面板传 "bleed|reso|thin|tiny|inkOk|inkWarn"(竖线分隔; v10.1 是 7 项、多一个 tinyBad)。
 //   ⚠ **字段数对不上就整串不认**(新旧版本错配 / 面板从没存过设置) —— 宁可"设置没生效",
-//     也不要按错位的线序去读: 那会把 inkOk 当 tiny 用, 拿错数字判定而且毫无提示。
+//     也不要按错位的线序去读：那会把 inkOk 当 tiny 用, 拿错数字判定而且毫无提示。
 // v11.5: 末尾追加 "light"(色版极浅阈值) —— 原先它只能在 PF_TH_DEF 里改, 面板设置不到。
 //   位置必须与 main.js 的 TH_KEYS 一致(light 在末位), 否则当场错位。
 //   ⚠ **旧线序必须留着**: CEP 缓存里可能还是上一版 main.js, 它发的是 "v2|…" 七项;
@@ -263,7 +277,7 @@ function pfInkLightBoth(c) {
   var vc = c.cyan, vm = c.magenta, vy = c.yellow, vk = c.black;   // 各读 1 次
   var cy = Math.round(vc), mg = Math.round(vm), yl = Math.round(vy), bk = Math.round(vk);
   var desc = "C" + cy + " M" + mg + " Y" + yl + " K" + bk;
-  // v6.1 口径: 四舍五入后 0<值<5 视为极浅(恰为 0 不算); Gray 不判
+  // v6.1 口径：四舍五入后 0<值<5 视为极浅(恰为 0 不算); Gray 不判
   var light = ((cy > 0 && cy < LIGHT_CH) || (mg > 0 && mg < LIGHT_CH) ||
                (yl > 0 && yl < LIGHT_CH) || (bk > 0 && bk < LIGHT_CH)) ? desc : null;
   return { total: vc + vm + vy + vk, type: "cmyk", desc: desc, light: light };  // v8.0: 分档用原值
@@ -281,13 +295,13 @@ function pfSnippet(tf) {
 // v12.29(选 B): 文本溢出检测重新加回, 判据换成"字符数对账" —— 去掉空白后比长度。
 //   v11.60~v11.73 那三轮(overflows 属性 / 段数近似 / 去回车对账)失败在管道不在算不出:
 //   当时的探针标定是有效的(装得下 16==16、溢出 216<286), 但面板零命中时整块不渲染 ⇒ 看不见。
-//   ⚠ 只判区域文字: 点文字框会跟着文字长, 不存在溢出。
+//   ⚠ 只判区域文字：点文字框会跟着文字长, 不存在溢出。
 //   ⚠ 返回值三态(对象/对象/null), null = 读不出, 绝不能静默折成"没溢出"。
 // v12.31(真机探针): **不要再拿 nextFrame 排除"串接中间帧"** —— AI 28 实测单文本帧的文档里
 //   nextFrame 也返回一个 TextFrame(而 doc.textFrames.length 只有 1), v11.71 就是据此把正常帧
-//   全排除掉的。而且这个防护本来就没必要: 中间帧的 contents 只含本帧的字、排得下 ⇒ 差额恒 0,
+//   全排除掉的。而且这个防护本来就没必要：中间帧的 contents 只含本帧的字、排得下 ⇒ 差额恒 0,
 //   天然不误报; 真正放不下的字只会出现在串接末帧, 那一帧的差额就是溢出的字数。
-//   ⚠ 别再加"末行基线越界"做兜底: 真机 Line.baseline 读到的是 undefined, 这条路根本不通。
+//   ⚠ 别再加"末行基线越界"做兜底：真机 Line.baseline 读到的是 undefined, 这条路根本不通。
 function pfStripWs(s) {
   return String(s).replace(/[\s\r\n\x03]/g, "");
 }
@@ -297,11 +311,11 @@ function pfOversetInfo(tf) {
     var all = pfStripWs(tf.contents);
     var nAll = all.length;
     // v12.63(性能): 空文本框直接收工 —— 省掉 tf.lines 与整个循环。包装稿里空框很常见。
-    //   结果与改前逐字一致: 原来 all 为空时, 无论有没有行, 差额都是 <= 0 ⇒ {over:false,diff:0}。
+    //   结果与改前逐字一致：原来 all 为空时, 无论有没有行, 差额都是 <= 0 ⇒ {over:false,diff:0}。
     if (nAll === 0) return { over: false, diff: 0 };
     var lns = tf.lines;
     var ln = lns.length;
-    // 有字却零行: 没有行对象可对账。按最严重情况算溢出 —— 报"干净"才是假阴性。
+    // 有字却零行：没有行对象可对账。按最严重情况算溢出 —— 报"干净"才是假阴性。
     if (ln === 0) return { over: true, diff: nAll };
     // v12.63(性能): 不再"先拼成长串、再对长串跑一遍正则"。
     //   pfStripWs 是**逐字符删除**(删的是字符集里的单个字符, 不可能跨行), 所以
@@ -317,7 +331,7 @@ function pfOversetInfo(tf) {
 function pfObjName(it) {
   // v12.63(性能): name 只跨桥读一次 —— 原写法 `it.name && it.name !== ""` 加拼接里再现,
   //   同一个属性在一个表达式里读了 3 次; 5000 配额下每条路径的 3 读里有 2 读是白读。
-  //   语义等价: 空串/nil 都是 falsy, `if (n)` 与原 `n && n !== ""` 判的是同一件事。
+  //   语义等价：空串/nil 都是 falsy, `if (n)` 与原 `n && n !== ""` 判的是同一件事。
   try { var n = it.name; if (n) return '"' + n + '"'; } catch (e) {}
   return "";
 }
@@ -350,7 +364,7 @@ function pfOvpInfo(c) {
   var white = !!(o && ((o.type === "cmyk" && o.total === 0) ||
                        (o.type === "rgb" && o.desc === "RGB(255,255,255)")));
   // v10.43: 把 pfInkSum 的完整结果挂在 _o 上 —— pfOvpAdd 紧接着算四分类时
-  //   可直接复用, 同一颜色不必再跑一遍 pfInkSum。⚠ _o 仅内部传递用: 本函数的消费方
+  //   可直接复用, 同一颜色不必再跑一遍 pfInkSum。⚠ _o 仅内部传递用：本函数的消费方
   //   (pfOvpAdd)只取 desc/white 标量, _o 不会随 res 回传前端。
   return { desc: desc, white: white, _o: o };
 }
@@ -358,14 +372,14 @@ function pfOvpInfo(c) {
 // (pfOvpInfo 统一后旧调用点早已改完), 属遗留死代码; 已 grep 源码+测试确认为 0 引用。
 
 // v10.14: 叠印四分类 —— 单黑 / 纯白 / 彩色 / 专色, 供卡⑦分级版展示与规则动作筛选。
-//   · "white"  纯白: CMYK/Gray 四色**原值之和 < 1**(极小非零也按白处理), 或 RGB(255,255,255)
-//   · "k100"   单黑: CMYK 且 C/M/Y 原值均 < 1、K 原值 >= 100(Gray K100 亦算)
-//   · "spot"   专色: 专色 / 渐变 / 图案等非 CMYK 可判类
-//   · "color"  彩色: 其余 CMYK(RGB 归此类)
-//   ⚠ 判定顺序: white 优先于 k100 —— K0 的白不可能同时是 K100, 天然互斥, 顺序只为稳妥。
+//   · "white"  纯白：CMYK/Gray 四色**原值之和 < 1**(极小非零也按白处理), 或 RGB(255,255,255)
+//   · "k100"   单黑：CMYK 且 C/M/Y 原值均 < 1、K 原值 >= 100(Gray K100 亦算)
+//   · "spot"   专色：专色 / 渐变 / 图案等非 CMYK 可判类
+//   · "color"  彩色：其余 CMYK(RGB 归此类)
+//   ⚠ 判定顺序：white 优先于 k100 —— K0 的白不可能同时是 K100, 天然互斥, 顺序只为稳妥。
 //   ⚠ 全部分类一律**读原值**, 不拿取整后的显示串反推(用 desc 判 K100, K99.6 显示成
 //     K100 会误判为单黑, 方向反了)。
-//   ⚠ white 两口径并存不变: info.white 是 ===0(pfOvpInfo 原口径, 白叠印计数用),
+//   ⚠ white 两口径并存不变：info.white 是 ===0(pfOvpInfo 原口径, 白叠印计数用),
 //     pfOvpClass 内的是 <1(四分类口径) —— 复用 pfInkSum 结果不影响任何一侧的判定。
 function pfOvpClass(c) { return pfOvpClass2(c, null); }
 function pfOvpClass2(c, info) {
@@ -375,7 +389,7 @@ function pfOvpClass2(c, info) {
   //   四通道归类, 不能落进下面的 spot 桶 —— 那颗全局 black(C0M0Y0K100) 是单黑, 不是专色。
   //   pfInkSum 只认 typename ⇒ 它一律报 type:"spot", 而下面的 spot 分支是提前 return,
   //   单黑判定(:if(pfIsK100Raw))永远走不到 —— 这就是"分级版显示成专色"的直接原因。
-  //   ⚠ 只对 spot 生效: 真专色 pfCMYKView 返 null(走原路径, 一个都不会被转掉),
+  //   ⚠ 只对 spot 生效：真专色 pfCMYKView 返 null(走原路径, 一个都不会被转掉),
   //     渐变/图案 pfEffCMYK 也返 null, RGB 不受影响。
   if (o && o.type === "spot") {
     var v = null;
@@ -399,9 +413,9 @@ function pfOvpClass2(c, info) {
     return { cls: "color", desc: desc, white: false };
   }
   if (o.type === "spot" || o.type === "other") return { cls: "spot", desc: desc, white: false };
-  // cmyk(含 Gray 归一: total=K 原值)。四色原值之和 < 1 ⇒ 纯白(极小非零也算白)
+  // cmyk(含 Gray 归一：total=K 原值)。四色原值之和 < 1 ⇒ 纯白(极小非零也算白)
   if (o.total < 1) return { cls: "white", desc: desc, white: true };
-  // 单黑判定: 读原值 —— C/M/Y 均 < 1 且 K >= 100
+  // 单黑判定：读原值 —— C/M/Y 均 < 1 且 K >= 100
   if (pfIsK100Raw(c)) return { cls: "k100", desc: desc, white: false };
   return { cls: "color", desc: desc, white: false };
 }
@@ -431,13 +445,13 @@ function pfOvpInfoDesc(c) {
 
 // ============================================================
 // v11.91: 四色黑判定
-//   规则来源: 自动制版 CONFIG.richBlackThreshold(甲方 2026-08-21 定"四通道均 >=80%")。
-//   现行口径(v12.12, 2026-11-25): **只看四通道之和 >= 320**, 逐通道的 80% 下限已取消。
+//   规则来源：自动制版 CONFIG.richBlackThreshold(甲方 2026-08-21 定"四通道均 >=80%")。
+//   现行口径(v12.12, 2026-11-25): **只看四通道之和 ≥ 320**, 逐通道的 80% 下限已取消。
 //   ⚠ 三处必须与自动制版 Step4 同口径, 否则同一份稿两个面板给出不同结论:
 //     ① **全局 Process 色**在 DOM 里是 SpotColor 壳(spot.colorType === ColorModel.PROCESS),
 //        要按 tint 折算成实际 CMYK 才能判; 真专色(ColorModel.SPOT)一律不参与
 //        —— 绝不把专色当"四色黑"转掉(那是印刷事故, 不是修正)。
-//   ⚠ 历史: v11.95~v11.116 是严格大于(80/80/80/80 不转); v11.117 改回含等号并加了"每通道"闸;
+//   ⚠ 历史：v11.95~v11.116 是严格大于(80/80/80/80 不转); v11.117 改回含等号并加了"每通道"闸;
 //   🔴 本值现在是**可调的**: 真源在 PF_TH_DEF.rbSum, 由 pfThApply 覆盖(设置里那一行
 //     「四色黑合计达」)。真正参与判定的始终是这个变量, 不要在多处另写 330。
 var PF_RB_SUM = 330;
@@ -491,17 +505,17 @@ function pfCMYKDesc(v) {
 }
 
 // ============================================================
-// v12.61(性能: 同一个颜色只跨桥读一次)
-//   主遍历里一个颜色对象会被反复分解: 油墨总量(pfInkLightBoth)、四色黑(pfRichBlackChk)、
+// v12.61(性能：同一个颜色只跨桥读一次)
+//   主遍历里一个颜色对象会被反复分解：油墨总量(pfInkLightBoth)、四色黑(pfRichBlackChk)、
 //   单黑(pfIsK100Raw)、叠印说明(pfOvpInfo)+四分类(pfOvpClass2) —— 每个都要跨桥读一遍
 //   typename + 四个分量。一条"填充+描边都有"的路径因此要付 4~5 遍 × 2 个颜色。
-//   做法: 先把颜色**一次性读成普通 JS 对象**(属性名与 AI 颜色对象逐字一致), 之后所有
+//   做法：先把颜色**一次性读成普通 JS 对象**(属性名与 AI 颜色对象逐字一致), 之后所有
 //   既有判定函数原样跑在它上面 —— 读普通对象不跨桥, 判定逻辑一行都不用改。
 //   ⚠ 任何一处读不到(混合色 / 损坏文档 / 属性缺失)就**原样返回 live 对象** ⇒ 行为与今天
 //     逐字一致(调用方照旧 try/catch 兜成 null / false)。快照只在"读得全"时才生效。
 //   ⚠ 只用于**只读**扫描路径。写颜色的动作(转单黑 / 改描边色)一律继续拿 live 对象 ——
 //     往快照上写只会写到普通对象上, 对文档无效。
-//   ⚠ 渐变不收色标: 主遍历用不到, 收它反而白读几十个 stop(需要色标的只有色板那趟,
+//   ⚠ 渐变不收色标：主遍历用不到, 收它反而白读几十个 stop(需要色标的只有色板那趟,
 //     它本来就走 live 对象)。
 // ============================================================
 function pfColorSnap(c) {
@@ -549,7 +563,7 @@ function pfColorSnap(c) {
   return s;
 }
 
-// 判四色黑: 命中 true, 否则 false。
+// 判四色黑：命中 true, 否则 false。
 //   ⚠ 副作用(已知并接受): K 很浅的组合(如 C100/M100/Y100/K20)也会被转成 C0M0Y0K100,
 //     视觉上由"四色叠出的深灰黑"变成"纯黑" —— 这正是四色黑转单黑要解决的问题。
 function pfRichBlackChk(c) {
@@ -597,7 +611,7 @@ function pfSampleAddTop(list, rec, key, cap, field, dir) {
   list.splice(j, 0, rec);
 }
 
-// 统一返回出口: 纯 ASCII 的 JSON(v12.57)
+// 统一返回出口：纯 ASCII 的 JSON(v12.57)
 //   pfStringify 已把非 ASCII 全部转成 \uXXXX ⇒ 返回值里不含任何非 ASCII 字节,
 //   传输层(CEP evalScript)无从破坏 —— 与当年上 Base64 的目的相同, 但少了两次编解码。
 //   ⚠ 前端 parseResult 本来就三路兼容(URL 编码 / Base64 / 裸 JSON), 这里落到第三路。
@@ -609,7 +623,7 @@ function pfReturn(res) {
 // ============================================================
 // 字体可用性探测(全局,跨多次检查复用)
 // 三重保险(正确性优先):
-//   ① 自检: 用 app.textFonts[0].name(必然存在)试 getByName;
+//   ① 自检：用 app.textFonts[0].name(必然存在)试 getByName;
 //      命中才启用按需探测,否则自动回退全表快照(= 老行为)。
 var __pfSysFonts = {};             // name -> {f,s,ph}: 按需探测命中 / 全表快照 都写这里
 var __pfSysFontCount = -1;         // 全表快照对应的 textFonts.length
@@ -625,7 +639,7 @@ function pfEnsureFontTable() {
   try { n = app.textFonts.length; } catch (eFcnt) { return; }
   if (__pfSysFontCount === n) return; // 数量未变,复用缓存
   __pfSysFontCount = n;
-  // 读取失败(length 拿不到)时标记不可用: 空表会把所有字体误报成"缺失",
+  // 读取失败(length 拿不到)时标记不可用：空表会把所有字体误报成"缺失",
   // 宁可本次跳过缺失字体检测,也不给出错误结论(v3.3)
   __pfSysFontsReady = (n > 0);
   __pfSysFonts = {};
@@ -654,7 +668,7 @@ function pfEnsureFontTable() {
     __pfSysFonts = {};
     __pfSysFontsReady = false;
   }
-  // 构建后校验: 表仍为空(逐条读取全失败/中途异常)则视为不可用,避免半表全量误报(v3.4)
+  // 构建后校验：表仍为空(逐条读取全失败/中途异常)则视为不可用,避免半表全量误报(v3.4)
   if (__pfSysFontsReady) {
     __pfSysFontsReady = false;
     for (var fk in __pfSysFonts) { __pfSysFontsReady = true; break; }
@@ -735,7 +749,7 @@ function pfIsFontMissing(n) {
   if (!meta) return true;
   if (meta.ph) return true;
   // v8.4: 第二判据"切分痕迹"——AI 为文档缺失字体伪造的占位条目,其 family/style 恰好是
-  // 字体名在首个连字符处硬切出来的: style=连字符后段, family=前段(连字符→空格)+空格+后段。
+  // 字体名在首个连字符处硬切出来的：style=连字符后段, family=前段(连字符→空格)+空格+后段。
   var i = n.indexOf("-");
   if (i >= 0) {
     var tail = n.substring(i + 1);
@@ -753,7 +767,7 @@ function pfDocKey() {
     var doc = app.activeDocument;
     var p = "";
     // v8.7: 哨兵必须与 runPreflight 的 res.docPath 逐字一致 —— 前端指纹是 docName|path,
-    //   两处哨兵不同(旧: 这里 "(未保存)" vs 那边 "(文档尚未保存)")会让"新建未另存"的文档
+    //   两处哨兵不同(旧：这里 "(未保存)" vs 那边 "(文档尚未保存)")会让"新建未另存"的文档
     //   在面板每次获得焦点时都误判成"用户切换了文档", 从而全量重扫一遍。
     try { p = doc.path.fsName; } catch (e) { p = "(文档尚未保存)"; }
     res.key = doc.name + "|" + p;
@@ -765,7 +779,7 @@ function pfDocKey() {
 // ============================================================
 // 主检查入口(单遍扫描)
 // ============================================================
-// v10.0 新增: 七卡开关 —— c1~c7 依次对应 ①画板出血 ②隐藏 ③字体 ④嵌入 ⑤分辨率
+// v10.0 新增：七卡开关 —— c1~c7 依次对应 ①画板出血 ②隐藏 ③字体 ④嵌入 ⑤分辨率
 //   ⑥油墨描边 ⑦叠印(v9.4 起叠印已从⑥拆出独立成卡)。缺省(undefined)= 开,
 //   兼容旧调用 runPreflight(); 0 / false / "0" = 关。
 //   关掉的卡在遍历里**完全不读其依赖属性**(不是"读完再丢弃"): 卡①走路 bleedOf 入口,
@@ -777,11 +791,11 @@ function pfCkOn(v) { return !(v === 0 || v === false || v === "0"); }
 // ============================================================
 // v12.60: 清理候选清单「顺带采集」—— 把清理那趟全树遍历并进主遍历
 // ------------------------------------------------------------
-// 背景: 单次检查原来要走多趟全树 —— 色板(pfUsedColorKeys) / 清理(pfJunkEach) /
+// 背景：单次检查原来要走多趟全树 —— 色板(pfUsedColorKeys) / 清理(pfJunkEach) /
 //   专色(pfTrapCollect) / 对照(pfSnapScan) 各一遍, 再加 walkLayer 主遍历。
 //   大稿实测里清理独占 18.7s —— 那一整段其实是"第二趟全树", 读的还是同一批
 //   typename / filled / stroked / pathPoints。
-// 做法: 主遍历的 visitItem 每见到一个对象就**按 typename 记个引用**(零额外属性读),
+// 做法：主遍历的 visitItem 每见到一个对象就**按 typename 记个引用**(零额外属性读),
 //   攒成 paths / cps / texts 三张清单; 主遍历剪掉的隐藏子树(隐藏图层、隐藏组、隐藏对象)
 //   在这里显式补记 ⇒ 清单 = pfJunkEach 那趟本来会枚举到的**全集**。
 //   之后 pfCleanupScan 直接在这三张清单上跑原判定, 不再自己走树。
@@ -809,7 +823,7 @@ function pfTxInvAdd(tn, it) {
   if (arr.length >= PF_TX_CAP) { inv.cut = true; return; }
   arr.push(it);
 }
-// 隐藏子树补记: 容器内**所有**对象(组要下钻; 不判可见性 —— 整支本来就藏着)
+// 隐藏子树补记：容器内**所有**对象(组要下钻; 不判可见性 —— 整支本来就藏着)
 //   must=true : 调用方确定这是个**必须**枚举的容器(隐藏组/隐藏图层) ⇒ 读不出子项就置 cut
 //   must=false: 只是顺带试一下(比如隐藏的栅格/网格对象根本没有 pageItems) ⇒ 读不到就跳过
 function pfTxInvDeep(container, depth, must) {
@@ -845,7 +859,7 @@ function pfTxInvLayer(ly, depth) {
 // v12.66: 色板用色的**主遍历清单** —— 与 PF_TX_INV(清理)同一套思路:
 //   主遍历每见一个对象就记个引用(零额外属性读, typename 本来就要读);
 //   主遍历剪掉的隐藏子树在剪枝点显式补记(pfSwInvDeep / pfSwInvLayer)。
-//   清单攒完交给 pfUsedColorKeys 消费: 它不再自己走一遍树。
+//   清单攒完交给 pfUsedColorKeys 消费：它不再自己走一遍树。
 //   ⚠ 与清理清单三点**故意不同**, 别图省事合并成同一张表:
 //     ① 符号**定义源**里的对象要收(色板必须保住定义源引用的颜色) —— 清理那边明确不收;
 //     ② GroupItem 自身也要记(组本身可能带填充/描边), 清理那边组只是容器;
@@ -862,7 +876,7 @@ function pfSwInvAdd(tn, it) {
   if (arr.length >= PF_SW_CAP) { inv.cut = true; return; }
   arr.push(it);
 }
-// 隐藏子树补记: 容器内**所有**对象(组要下钻且自身留名; 不判可见性 —— 整支本来就藏着)
+// 隐藏子树补记：容器内**所有**对象(组要下钻且自身留名; 不判可见性 —— 整支本来就藏着)
 //   must=true : 调用方确定这是必须枚举的容器(隐藏组/隐藏图层) ⇒ 读不出子项就置 cut
 //   must=false: 顺带试一下(隐藏的栅格/网格/文字没有 pageItems) ⇒ 读不到就跳过
 function pfSwInvDeep(container, depth, must) {
@@ -907,7 +921,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       ab: pfCkOn(c1), hd: pfCkOn(c2), ft: pfCkOn(c3), im: pfCkOn(c4),
       rs: pfCkOn(c5), ik: pfCkOn(c6), ov: pfCkOn(c7),
       // v10.13: 卡⑧色板(第 9 参 —— 第 8 位是阈值串, 见 ckArgs/swArg)。
-      //   ⚠ 缺省(旧 7 参/无参调用)按**关**处理 —— 与 zhiban 的缺省开不同: 印前承诺
+      //   ⚠ 缺省(旧 7 参/无参调用)按**关**处理 —— 与 zhiban 的缺省开不同：印前承诺
       //   「旧调用点行为与旧版逐字一致」(v10.0), 缺省开会让老调用多跑一次全文档色板遍历;
       //   面板总是显式传 0/1, 不受影响。
       sw: pfCkOn(c9 === undefined ? 0 : c9),
@@ -972,7 +986,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         boards.push({ name: abObj.name, w: pfRound(wMm), h: pfRound(hMm) });
       }
     } catch (eAB) {
-      // 画板读不到: 保底给一条"(画板读取失败)" —— 别让卡① 显示 0 个画板却不解释
+      // 画板读不到：保底给一条"(画板读取失败)" —— 别让卡① 显示 0 个画板却不解释
       abRects = []; abBleed = [];
       boards = [{ name: "(画板读取失败)", w: 0, h: 0 }];
     }
@@ -980,12 +994,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     res.activeArtboard = activeIdx + 1;
 
     // ---------- 1b. 实际出血(实测) ----------
-    // 注: 文档设置出血(documentBleedOffset)前端已不再展示,且 Adobe 脚本接口
+    // 注：文档设置出血(documentBleedOffset)前端已不再展示,且 Adobe 脚本接口
     //     对已打开文档读取不可靠(官方确认的已知限制),v3.5 起不再读取,
     //     统一以"实际出血"(内容超出画板的实测值)为准。旧实现见 v3.3/v3.4 备份。
     var bleed = { supported: false, artboards: [] };
 
-    // (B) 实际出血: 测量内容超出各画板边缘的最大距离(每画板独立,v3.4)
+    // (B) 实际出血：测量内容超出各画板边缘的最大距离(每画板独立,v3.4)
     //     v3.7 起测量在"图层→组→对象"树遍历中进行,不再依赖文档级扁平集合
     function measureItem(gb) {
       if (!gb || gb.length < 4) return;
@@ -1004,7 +1018,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       }
     }
 
-    // v12.58(性能: 给了大稿分段 清理18.7s/遍历57.0s): 主遍历内**再切一刀**。
+    // v12.58(性能：给了大稿分段 清理18.7s/遍历57.0s): 主遍历内**再切一刀**。
     //   「遍历」这 57s 到底花在出血(逐对象 geometricBounds)、文字(characterAttributes +
     //   溢出判定)、图形油墨(scanPathInk 的色值/叠印)、图片(resoCheck/链接)、符号下钻,
     //   还是纯递归本身 —— 不量出来就只能猜。计时器只在 PF_TIMING 下累加, 开销是每处
@@ -1051,7 +1065,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // ---------- 2a. 色板(未使用色板统计) ----------
     //   v12.66: **整段搬走** —— 原来它在这里自己走一遍全树(walkLayers + doc.textFrames)。
     //     现在改由主遍历顺手收色(见 PF_SW_INV), 消费在 mark("遍历") 之后。
-    //   ⚠ 显示口径不变: 仍然是"这份文档里到底用了哪些色", 只是采集时机挪了。
+    //   ⚠ 显示口径不变：仍然是"这份文档里到底用了哪些色", 只是采集时机挪了。
     var swatchInfo = null;   // 真正赋值见「遍历」之后那段
 
     // ---------- 2a2. 清理(游离点 / 未上色 / 空文本) ----------
@@ -1067,7 +1081,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     mark("专色");
 
     // ---------- 2a4. 对照层状态 ----------
-    //   ⚠ 刻意**不**新增第 12 个位置参数: 判定只是"递归找一遍同名图层 + 读一张图元的
+    //   ⚠ 刻意**不**新增第 12 个位置参数：判定只是"递归找一遍同名图层 + 读一张图元的
     //     opacity", 代价等同于零; 而 c1..c11 的位序是硬约束(阈值串夹在 c8), 能不占位就不占。
     //   ⚠ 它也不参与任何判定, 只是给卡片显示用, 所以不需要随卡片开关门控。
     try { res.snap = pfSnapScan(doc); } catch (eSN) { res.snap = null; }
@@ -1111,7 +1125,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       try { hidden.hiddenLayerItems += ly.pageItems.length; } catch (ehli) {}
     }
 
-    // 隐藏"对象"统计: v3.7 起随树遍历顺带统计(每类独立配额 underQuota),
+    // 隐藏"对象"统计：v3.7 起随树遍历顺带统计(每类独立配额 underQuota),
     // 不再用文档级扁平集合;隐藏图层/隐藏组的子树整棵跳过,不再逐个读取。
     res.hidden = hidden;
 
@@ -1156,7 +1170,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     function inkBucket(stat, cls, name, where) {
       if (cls.total >= 0) {
         // v12.68(性能): name 只有**超标 / 偏重**两个分支才用得到(样本名 + 去重键), 油墨正常
-        //   的对象走 stat.ok++ 一个字都不需要 ⇒ 改成惰性: name 可以是函数, 真要时才调。
+        //   的对象走 stat.ok++ 一个字都不需要 ⇒ 改成惰性：name 可以是函数, 真要时才调。
         //   调用点因此省掉"每个对象一次 it.name / it.contents 跨桥读"(v12.63 是 3 读→1 读,
         //   这次把剩下那 1 读也收成"命中才读")。
         //   ⚠ rec / scKey 只是**推迟**到同一分支内构造 —— 计数、样本内容、去重键逐字不变;
@@ -1188,13 +1202,13 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
 
     // v8.3: 叠印采样——文字/图形共用一个池,按"来源+填充/描边+色值+名称"去重(同值 ×n)。
     // v9.5: 第 5 参 item —— 命中时沿 parent 链判是否被**锁定**(Ctrl+2 / 锁定组 / 锁定图层),
-    //   计入 locked。⚠只判不跳过: 锁定对象**照常统计**(与"隐藏不参与"的口径不同),
+    //   计入 locked。⚠只判不跳过：锁定对象**照常统计**(与"隐藏不参与"的口径不同),
     //   前端据此提示"其中锁定 N 处,勾选解锁全部可一并清除"。
     //   ⚠这一判只在**命中叠印**时才跑(命中本就稀少),一次 parent 链走查对整体扫描无感。
     function pfOvpAdd(src, where, colorObj, name, item) {
       var info = pfOvpInfo(colorObj);
       // v10.14: 四分类(供分级版叠印卡展示与规则动作筛选)。
-      //   ⚠ 与 zhiban 逐字同款: white 计数仍走 pfOvpInfo 的原口径(四色原值和===0 才算白),
+      //   ⚠ 与 zhiban 逐字同款：white 计数仍走 pfOvpInfo 的原口径(四色原值和===0 才算白),
       //   四分类走 pfOvpClass 的口径(和<1 也算白, 极小非零印出来照样花)——两口径并存,
       //   简洁版「白叠印 N 处」的数字与 v10.13 逐字一致, 零漂移。
       var cls = pfOvpClass2(colorObj, info);
@@ -1233,7 +1247,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       function nmOf() { if (nm === null) nm = pfObjName(pi); return nm; }
       // v11.82: 入缓存 / 判锁定的**本体**。复合路径调用点传进来的是 pathItems[0]（只用于判色），
       //   本体必须用它自己 ⇒ 下面 pfOvpAdd 的第 5 参一律传 ownRef，不能传 pi。
-      //   ⚠ 不这么改的后果: 卡⑦ 池子里进的是组件, 定位时塞进 doc.selection 会崩(v11.48 同类雷)。
+      //   ⚠ 不这么改的后果：卡⑦ 池子里进的是组件, 定位时塞进 doc.selection 会崩(v11.48 同类雷)。
       var ownRef = owner || pi;
       // v11.81: 卡⑥ 四块的命中标记。只做布尔累加，**不额外读任何属性** ——
       //   用的就是下面本来就要算的 rfc / rsc / swMm。
@@ -1385,7 +1399,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       }
     }
 
-    // 通用: 取图片名称(name → file.name → 兜底)
+    // 通用：取图片名称(name → file.name → 兜底)
     function imgName(item, fallback) {
       // v12.63(性能): 同上 —— item.name 3 读 -> 1 读, f.name 3 读 -> 1 读
       try { var n = item.name; if (n) return n; } catch (e) {}
@@ -1497,7 +1511,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       }
     }
 
-    // 单个对象: 按 typename 分派(可见性已由 walkLayer 的图层过滤保证,
+    // 单个对象：按 typename 分派(可见性已由 walkLayer 的图层过滤保证,
     // 无需再传 vis 标志 —— v4.8 清理死参数)
     function visitItem(it, depth, skipBleed) {
       // v12.66: 深度超限 ⇒ 色板清单不完整(旧 collectItem 在同处 markIncomplete) ⇒ 置 cut 走回退
@@ -1505,14 +1519,14 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       var tn = "";
       // v10.46: typename 都读不到时**不敢断言无隐藏** —— 与其余读取失败点
       //   (walkLayer 的 eLv/eLs/eLi、组的 eGk)一并置 sawHidden=true 同口径。
-      //   漏置的后果: CK.ft 开时整段隐藏文字补扫被跳过, 而隐藏文字扫描本不依赖树遍历成功。
+      //   漏置的后果：CK.ft 开时整段隐藏文字补扫被跳过, 而隐藏文字扫描本不依赖树遍历成功。
       try { tn = it.typename; } catch (eT) { sawHidden = true; if (PF_SW_INV) PF_SW_INV.cut = true; return; }
       // v12.60: 清理候选清单 —— 零额外属性读(typename 本来就要读), 在一切 return 之前记上
       if (PF_TX_INV) pfTxInvAdd(tn, it);
       // v12.66: 色板清单 —— 同样在一切 return 之前记上(含隐藏对象、含后续被配额拦掉的对象)
       if (PF_SW_INV) pfSwInvAdd(tn, it);
 
-      // 组: 隐藏组整棵子树跳过;可见组继续下钻
+      // 组：隐藏组整棵子树跳过;可见组继续下钻
       if (tn === "GroupItem") {
         var gHidden = false;
         try { gHidden = (it.hidden === true); } catch (eGv) {}
@@ -1595,7 +1609,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         if (PF_TX_INV && tn !== "SymbolItem") { try { pfTxInvDeep(it, 0, false); } catch (eTx3) {} }
         // v12.66: 符号实例的定义源由消费端下钻(那里才带 inSym), 这里只补容器内的对象
         if (PF_SW_INV && tn !== "SymbolItem") { try { pfSwInvDeep(it, 0, false); } catch (eSwO) {} }
-        if (CK.hd) {        // v10.0: 卡②关 ⇒ 不计数(hidden 判定保留: 隐藏内容不参与一切印刷检查)
+        if (CK.hd) {        // v10.0: 卡②关 ⇒ 不计数(hidden 判定保留：隐藏内容不参与一切印刷检查)
           if (underQuota(cat)) hidden.itemCount++;
           else hidden.truncated = true; // v5.6/B1: 超配额也必须挂截断标记,否则隐藏数被低估且界面无提示
         }
@@ -1668,7 +1682,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         // v12.64(性能): 文字描边色**一次读出、三处复用**。原实现三处各读一次 ca.strokeColor:
         //   卡⑥ 四色黑、卡⑦ 叠印描边命中、卡⑦ 未命中但描边宽>0 —— 后两处互斥, 但都与第一处
         //   重复;两张卡默认都开 ⇒ 每个带描边的文字帧白读一次。
-        //   做成惰性记忆: 谁先要才读, 只读一次(⑥⑦都关时仍然一个属性都不读, 与改前一致)。
+        //   做成惰性记忆：谁先要才读, 只读一次(⑥⑦都关时仍然一个属性都不读, 与改前一致)。
         var scMemo = null, scDone = false;
         function getStrokeColor() {
           if (!scDone) {
@@ -1689,7 +1703,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           if (rtx) inkBucket(black.text, rtx, getSnip, "填充");
           // v11.91: 四色黑(文字侧填充)
           if (fcTx && pfRichBlackChk(fcTx)) black.richBlack.count++;
-          // v12.12(原话: "文字描边也判断可以么"): 文字描边同判。
+          // v12.12(原话："文字描边也判断可以么"): 文字描边同判。
           //   原来只判填充, 但文字一样可以带四色黑描边, 转单黑时那圈描边也该一起转,
           //   否则"报 N 转不到 N"。读法与 fillColor 完全一致(characterAttributes),
           //   混合属性读不到就当没有 —— 宁可不报, 不可误报。
@@ -1841,7 +1855,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         try { lkMissing = (it.file.exists === false); } catch (eEx2) {}
         if (lkMissing) imgs.missingCount++;
       }
-      // 文件路径只读一次: 前 5 个用于展示(v6.5: 50→5),同时取扩展名判断位图/矢量
+      // 文件路径只读一次：前 5 个用于展示(v6.5: 50→5),同时取扩展名判断位图/矢量
       // v10.0: 卡④⑤都关 ⇒ 连路径都不读
       if (CK.im || CK.rs) { try { fp = String(it.file.fsName); } catch (e11) {} }
       if (CK.im && imgs.linked.length < SAMPLE_CAP) { // v10.43(P3-1): 硬编码 5 → SAMPLE_CAP
@@ -1851,7 +1865,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         try { nmB = String(it.name || ""); } catch (eNm) {}
         imgs.linked.push({ name: nmB || "(链接图)", file: fp || "(无法读取路径)", missing: lkMissing });
       }
-      // 矢量链接(PDF/AI/EPS/SVG)没有有效分辨率: identity 矩阵会被算成
+      // 矢量链接(PDF/AI/EPS/SVG)没有有效分辨率：identity 矩阵会被算成
       // 72ppi 而误报"低于300ppi", 只跳过已知矢量(v3.6)。
       var extB = "";
       var dotB = fp.lastIndexOf(".");
@@ -1866,7 +1880,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       placedIdx++;
     }
 
-    // 图层: 隐藏图层整层子树跳过(0 次对象读取);可见层先下钻子图层再遍历对象
+    // 图层：隐藏图层整层子树跳过(0 次对象读取);可见层先下钻子图层再遍历对象
     // v10.32: **同时承担隐藏图层统计**(合并自原 checkLayerVisible 的第二趟遍历)。
     function walkLayer(ly, depth) {
       if (depth > PF_MAX_DEPTH) return;
@@ -1916,7 +1930,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       var hh = false;
       try { hh = (ly.visible === false); } catch (eLv2) { return; }
       // v10.33: 补 CK.hd 门控 —— 当前唯一调用点本就在 CK.hd 分支内,
-      //   行为不变; 这里加上是防御: 将来若在别处调它统计别的量, 不会绕过"卡②关即不统计"的口径。
+      //   行为不变; 这里加上是防御：将来若在别处调它统计别的量, 不会绕过"卡②关即不统计"的口径。
       if (hh && CK.hd) tallyHiddenLayer(ly);
       try {
         var hs = ly.layers;
@@ -1937,7 +1951,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     if (PF_TX_INV) PF_TX_INV.ok = !PF_TX_INV.cut;
     // v12.66: 色板清单同样"中途没出事才算完整" —— cut 的判定与 pfUsedColorKeys 内部回退一致
     if (PF_SW_INV) PF_SW_INV.ok = !PF_SW_INV.cut;
-    // ---------- 2a(迁移). 色板: 用主遍历清单, 不再自己走树 ----------
+    // ---------- 2a(迁移). 色板：用主遍历清单, 不再自己走树 ----------
     if (CK.sw) {
       // 同卡附带"未使用渐变/未使用图案"统计 —— v10.28: pfUsedColorKeys 只调一次,
       //   结果同时喂给 pfSwatchScan(usedPre)/渐变/图案/颜色组, 消除同轮双调(审计疑似2)。
@@ -1969,7 +1983,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     }
     mark("色板");
     PF_SW_INV = null;   // 用完即弃 —— 绝不让本轮清单漏到下一次删除/下一轮检查
-    // ---------- 2a2(迁移). 清理: 在清单上跑判定, 不再自己走树 ----------
+    // ---------- 2a2(迁移). 清理：在清单上跑判定, 不再自己走树 ----------
     if (CK.tx) {
       res.cleanup = pfCleanupScan(doc, PF_LOC_SCAN ? PF_LOC_SCAN.c9 : null, PF_TX_INV);
     }
@@ -1990,7 +2004,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // ---------- v5.21: 隐藏文字统计 ----------
     // 树遍历跳过隐藏子树(提速优化),隐藏文字因此不进 totalText/缺失检测;
     // 这里用 doc.textFrames 文档级全集(含隐藏层/隐藏对象/锁定,符号内文字不在
-    // 其中)单独补一遍: 隐藏帧计数,字体名并入涉及字体与缺失检测。
+    // 其中)单独补一遍：隐藏帧计数,字体名并入涉及字体与缺失检测。
     var hiddenText = { count: 0, missingCount: 0, truncated: false, cap: PF_TH_DEF.htCap };
     // v8.1: 前置门控 —— 主遍历只要遇到过一个隐藏节点(隐藏图层/隐藏组/隐藏对象),
     //   才可能存在"隐藏文字";一个都没遇到时隐藏文字必然为 0,于是这次"文档级 textFrames
@@ -2025,8 +2039,8 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       } catch (eHT) {}
     }
 
-    // ---------- 扫描后处理: 缺失字体 / 结果挂载 ----------
-    // 检测缺失字体: 与系统字体表对比(表已缓存于全局 __pfSysFonts,跨检查复用)
+    // ---------- 扫描后处理：缺失字体 / 结果挂载 ----------
+    // 检测缺失字体：与系统字体表对比(表已缓存于全局 __pfSysFonts,跨检查复用)
     try {
       var missMap = {};
       // v8.5: 门控改为"探测已启用 或 全表快照可用" —— 按需探测模式不建全表,
@@ -2056,11 +2070,11 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // 确诊(占位条目)整体移除,检查耗时回到 v5.9 水平;占位条目过滤(pfIsFontMissing)保留。
     fonts.outlined = (fonts.totalText === 0);
     // v12.29: XMP 交叉校验 —— Illustrator 自己把"有没有可见叠印"写进文档元数据
-    //   <xmpTPg:HasVisibleOverprint>。拿它跟我们的扫描结果对账: 标记说有、我们扫出 0 处,
+    //   <xmpTPg:HasVisibleOverprint>。拿它跟我们的扫描结果对账：标记说有、我们扫出 0 处,
     //   说明叠印这条链路可能整条失效(属性名不对/口径错) —— 这种"看着在查其实查不出"必须让用户看见。
     //   ⚠ **只校验不短路**: 卡⑦ 的 k100Todo(没加叠印的单黑)恰恰在全文档无叠印时才有意义,
     //     用 XMP 短路会把它归零(那正是 v12.17 要的功能)。提速收益远小于漏报风险, 故不短路。
-    //   ⚠ 标签三态要分开: True / False / 没有该标签(未保存或老文档) —— 后者不表态, 不下发。
+    //   ⚠ 标签三态要分开：True / False / 没有该标签(未保存或老文档) —— 后者不表态, 不下发。
     if (CK.ov) {
       try {
         var xsOvp = docXmp();
@@ -2082,12 +2096,12 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     res.overset = overset; // v12.29: 文本溢出统计
     res.hiddenText = hiddenText; // v5.21: 隐藏文字统计
 
-    // 实际出血汇总: 每个画板独立判定;v4.2 起空画板也判定(按 0 出血计入"不足")
+    // 实际出血汇总：每个画板独立判定;v4.2 起空画板也判定(按 0 出血计入"不足")
     bleed.supported = true;
     for (var bs = 0; bs < abBleed.length; bs++) {
       var stB = abBleed[bs];
       var shortEdges = [];
-      // 收集不足边: 实测出血 < 3mm(含 v4.1 的 0.05mm 容差,防 8.5pt=2.9986mm 误报)
+      // 收集不足边：实测出血 < 3mm(含 v4.1 的 0.05mm 容差,防 8.5pt=2.9986mm 误报)
       var pushShort = function (edge, pt) {
         if (pt * PT2MM < BLEED_MIN_MM - 0.05) shortEdges.push({ edge: edge, mm: pfRound(pt * PT2MM) });
       };
@@ -2131,7 +2145,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     return pfReturn(res);
   } catch (err) {
     res.ok = false;
-    res.error = "检查过程出错: " + String(err);
+    res.error = "检查过程出错：" + String(err);
     try { res.ms = __ms; } catch (eMS) {}
     return pfReturn(res);
   }
@@ -2143,7 +2157,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
 //   现改为**中英双名 + 类型判定**三保险:
 //     ① 名字白名单(中英各一套)
 //     ② Registration 类型判定(套版色有 !swatchType 或 swatchType === "REGISTRATION")
-//     ③ 保留规律: 系统四项目录固定排在最前 4 个(index 0..3), 用下标兜底
+//     ③ 保留规律：系统四项目录固定排在最前 4 个(index 0..3), 用下标兜底
 //   ⚠ 下标兜底只在前面已按名字/类型判定过、且位置确实落在前 4 时才用 —— 不盲信下标。
 var PF_SYS_NAMES = {
   "[None]": 1, "[无]": 1,
@@ -2155,7 +2169,7 @@ var PF_SYS_NAMES = {
 function pfIsSystemSwatch(sw, idx) {
   // ① 名字白名单(中英双名)
   try { if (PF_SYS_NAMES[sw.name]) return true; } catch (e0) {}
-  // ② 类型判定: 套版色在所有语言下都是 REGISTRATION
+  // ② 类型判定：套版色在所有语言下都是 REGISTRATION
   try {
     var st = sw.swatchType;
     // SwatchType.REGISTRATION == 3 (但不同版本枚举值可能不同, 故同时认字符串)
@@ -2163,7 +2177,7 @@ function pfIsSystemSwatch(sw, idx) {
       if (String(st) === "3" || String(st).toUpperCase() === "REGISTRATION") return true;
     }
   } catch (e1) {}
-  // ③ 下标兜底: 系统四项恒为前 4 个 —— 名字读失败时仍能保住
+  // ③ 下标兜底：系统四项恒为前 4 个 —— 名字读失败时仍能保住
   if (idx !== undefined && idx !== null && idx < 4) return true;
   return false;
 }
@@ -2225,7 +2239,7 @@ function pfColorSamePartsPre(pa, pb) {
 function pfSwatchUsed(sw, usedNames, usedColors, usedParts) {
   try { if (pfIsSystemSwatch(sw)) return true; } catch (eS) {}
   var nm = "";
-  try { nm = sw.name; } catch (e0) { return true; }   // 读不到名字: 保守当在用(不误删)
+  try { nm = sw.name; } catch (e0) { return true; }   // 读不到名字：保守当在用(不误删)
   // v12.63(性能): 色板的颜色对象只跨桥读一次 —— 原实现 sw.color 在本函数里读了 4 次
   //   (typename / spot / pattern / 赋给 sc)。色板多、又每轮重扫, 白读都是几千次起。
   //   ⚠ 读不到时 swc 保持 null ⇒ 下面 swc.typename 照旧抛 ⇒ tn 为空 ⇒ 落进"名字兜底"
@@ -2234,7 +2248,7 @@ function pfSwatchUsed(sw, usedNames, usedColors, usedParts) {
   try { swc = sw.color; } catch (eSwc) { swc = null; }
   var tn = "";
   try { tn = swc.typename; } catch (e1) {}
-  // ① 专色: 名字匹配
+  // ① 专色：名字匹配
   if (tn === "SpotColor") {
     if (usedNames["SPOTNAME:" + nm]) return true;
     try {
@@ -2244,7 +2258,7 @@ function pfSwatchUsed(sw, usedNames, usedColors, usedParts) {
     } catch (e2) {}
     return false;
   }
-  // 图案色: 按名字(与 pfUsedColorKeys ④ 的登记一致)
+  // 图案色：按名字(与 pfUsedColorKeys ④ 的登记一致)
   if (tn === "PatternColor") {
     try {
       var ptW = swc.pattern;
@@ -2253,9 +2267,9 @@ function pfSwatchUsed(sw, usedNames, usedColors, usedParts) {
     } catch (e3) {}
     return false;
   }
-  // 渐变/其它: 名字兜底(无法安全按色值判)
+  // 渐变/其它：名字兜底(无法安全按色值判)
   if (tn !== "CMYKColor" && tn !== "RGBColor" && tn !== "GrayColor") return true;
-  // ② 印刷色: 容差匹配颜色列表
+  // ② 印刷色：容差匹配颜色列表
   var sc = swc;
   // v10.43: 分解结果外提到循环外 —— sw.color 是固定的, 原实现每次循环
   //   都重新分解一遍, usedColors 有几百个时就白解析几百遍。
@@ -2285,7 +2299,7 @@ function pfUsedColorKeys(doc, inv) {
   var names = {};      // 专色名(SPOTNAME:) / 图案引用(PATT:) / 渐变引用(GRAD:)
   var colors = [];     // 印刷色对象列表(容差匹配用)
   // v12.61: 与 colors **等长**的预分解结果(采集时顺手算好, 零额外跨桥读) ——
-  //   采集失败的条目为 null(与 pfColorParts 读失败返 null 同一个含义: 永不匹配)。
+  //   采集失败的条目为 null(与 pfColorParts 读失败返 null 同一个含义：永不匹配)。
   var parts = [];
   var colorSeen = 0;   // 已登记的**不同色值**数(去重后), 防列表爆炸(大文档)
   // v11.1(审查 ④): 颜色去重键表 —— 原来 colorSeen 数的是"对象个数"且不去重:
@@ -2339,7 +2353,7 @@ function pfUsedColorKeys(doc, inv) {
     if (t === "GradientColor") {
       // v0.5: 渐变被对象引用 ⇒ 该渐变在用(记 GRAD:name)
       try { markGradRef(c.gradient); } catch (eGD0) { markIncomplete(); }
-      // 渐变: 展开色标(色标里的专色/印刷色都要保住)
+      // 渐变：展开色标(色标里的专色/印刷色都要保住)
       try {
         var stops = c.gradient.gradientStops;
         for (var s = 0; s < stops.length; s++) { try { mark(stops[s].color); } catch (eGs) { markIncomplete(); } }
@@ -2366,7 +2380,7 @@ function pfUsedColorKeys(doc, inv) {
         }
       } catch (eCK) { ck = ""; pv = null; }
       if (ck !== "") {
-        if (colorKeys[ck]) return;                       // 完全同色: 已在列表里, 不重复登记
+        if (colorKeys[ck]) return;                       // 完全同色：已在列表里, 不重复登记
         if (colorSeen >= PF_COLOR_CAP) { colorTruncated = true; return; }
         colorKeys[ck] = 1;
         colorSeen++;
@@ -2378,7 +2392,7 @@ function pfUsedColorKeys(doc, inv) {
       }
       return;
     }
-    // NoColor / 其它: 不需要登记
+    // NoColor / 其它：不需要登记
   }
 
   // v11.56: 文字颜色按**字符属性区间**采集, 避免混合文字/局部专色被整帧读取失败吞掉。
@@ -2399,14 +2413,14 @@ function pfUsedColorKeys(doc, inv) {
       }
       if (got > 0) return;
     }
-    // 兼容没有 textRanges 的旧宿主 / 空文本: 退回整帧属性。
+    // 兼容没有 textRanges 的旧宿主 / 空文本：退回整帧属性。
     try {
       var ca = tr.characterAttributes;
       mark(ca.fillColor); mark(ca.strokeColor);
     } catch (eCa) { markIncomplete(); }
   }
 
-  // 逐对象收色: 覆盖 PathItem / CompoundPathItem / GroupItem / RasterItem / PlacedItem
+  // 逐对象收色：覆盖 PathItem / CompoundPathItem / GroupItem / RasterItem / PlacedItem
   // v12.64: 第 4 参 inSym = 本对象是否在**符号定义源**里(只有那里 ② 那趟看不到, 见下方注释)
   // v12.66: "只读对象自身"的取色 —— 递归趟(collectItem)与清单消费共用同一份,
   //   保证两条路的取色语义逐字相同(等价性测试能对上账的前提)。
@@ -2459,9 +2473,9 @@ function pfUsedColorKeys(doc, inv) {
         for (var c2 = 0; c2 < ci.length; c2++) collectItem(ci[c2], depth + 1, false, inSym);
       } else if (tn === "SymbolItem") {
         // v11.54: **已放置的符号实例**要下钻定义源。
-        //   ⚠ 与下面 ⑤ 的"忽略符号"不矛盾: 那条忽略的是 **doc.symbols 整个符号库**
+        //   ⚠ 与下面 ⑤ 的"忽略符号"不矛盾：那条忽略的是 **doc.symbols 整个符号库**
         //     (新建文档自带的默认符号, 其 CMYK 默认色会把默认色板全判成"在用")。
-        //   ⚠ 同一符号的多个实例会各自下钻一遍: 颜色按色值去重(pfUsedColorKeys 的
+        //   ⚠ 同一符号的多个实例会各自下钻一遍：颜色按色值去重(pfUsedColorKeys 的
         //     colorKeys), 重复登记无副作用; 符号内再套符号由 depth 上限兜住。
         var ssym = null;
         try { ssym = pfSymSource(it); } catch (eS2) { ssym = null; }
@@ -2494,7 +2508,7 @@ function pfUsedColorKeys(doc, inv) {
   // v12.66: 清单是**平表**(主遍历已下钻过), 所以这里只读"对象自身"的填充/描边, 不再递归
   //   —— 递归会造成同一对象读两遍。两处必须补下钻的例外:
   //     ① CompoundPathItem 的组件(pathItems): 主遍历不读, 而旧实现逐个组件采色 ⇒ 这里补;
-  //     ② SymbolItem 的定义源: main 不下钻, 且唯一下钻点在这里带 inSym=true,
+  //     ② SymbolItem 的定义源：main 不下钻, 且唯一下钻点在这里带 inSym=true,
   //        定义源里的文本帧才会走"字符区间采色"(v11.56 的原始动机)。
   //   ⚠ 文本帧整类跳过 —— 字符区间仍由下面 ② doc.textFrames 那趟统一采(v12.64 的结论)。
   if (inv && inv.ok && inv.items) {
@@ -2526,7 +2540,7 @@ function pfUsedColorKeys(doc, inv) {
     walkLayers(doc.layers, 0);
   }
 
-  // ② 文字: 字符属性区间 + 整帧默认色(含隐藏/锁定 —— 保守不误删)
+  // ② 文字：字符属性区间 + 整帧默认色(含隐藏/锁定 —— 保守不误删)
   //   v0.5.2: 文字帧也算"对象"计入 objCount(空画板若含文本框, 不该被判成"遍历出错")
   try {
     var tfs = doc.textFrames;
@@ -2541,15 +2555,15 @@ function pfUsedColorKeys(doc, inv) {
     }
   } catch (eTX) { markIncomplete(); }
 
-  // ③ ⚠ v0.5 移除: 原 v0.1 起把"文档里存在的**所有**渐变"整类按在用放行
+  // ③ ⚠ v0.5 移除：原 v0.1 起把"文档里存在的**所有**渐变"整类按在用放行
   //   (遍历 doc.gradients 把每个渐变的色标色都 mark 一遍) —— 这会让"未使用渐变"
-  //   永远无法被识别。现改为: 只登记**被对象引用**的渐变(在上方 mark() 里做),
+  //   永远无法被识别。现改为：只登记**被对象引用**的渐变(在上方 mark() 里做),
   //   未被任何对象引用的渐变即可被识别为"未使用"。
-  //   ⚠ 但有个例外必须保留: 渐变色标里的**专色/印刷色**仍需保留其对应色板 ——
+  //   ⚠ 但有个例外必须保留：渐变色标里的**专色/印刷色**仍需保留其对应色板 ——
   //   实际已被上方的 mark(GradientColor) 分支覆盖(它展开色标), 故此处无需重复。
 
-  // ④ ⚠ v0.5 移除: 原 v0.2 把 doc.patterns 整类按在用放行(保守兜底)。
-  //   现改为: 只登记**被对象引用**的图案(在上方 mark(PatternColor) 里做),
+  // ④ ⚠ v0.5 移除：原 v0.2 把 doc.patterns 整类按在用放行(保守兜底)。
+  //   现改为：只登记**被对象引用**的图案(在上方 mark(PatternColor) 里做),
   //   未被任何对象引用的图案即可被识别为"未使用"。
 
   // ⑤ ⚠ v0.5.1 移除(真机 bug —— 空画板却显示 11 个色板全在用):
@@ -2588,15 +2602,15 @@ function pfSwatchScan(doc, usedPre) {
 // ============================================================
 // v0.5: 未使用渐变 / 未使用图案 — 统计与清除(应要求)
 // ------------------------------------------------------------
-// 判定: 一个渐变/图案若**没有被任何对象引用**, 即为"未使用"。
+// 判定：一个渐变/图案若**没有被任何对象引用**, 即为"未使用"。
 //   引用来源(names 里的 GRAD:name / PATT:name)由 pfUsedColorKeys 统一收集:
 //     对象填充/描边为 GradientColor ⇒ 记 GRAD
 //     对象填充/描边为 PatternColor  ⇒ 记 PATT
 //     (含组/复合路径/文字/符号内的对象)
-//   ⚠ 与色板不同: 渐变/图案**没有系统保留项**, 不做下标兜底。
-//   ⚠ 安全: 与色板同理设"收集闸" —— 若连一个颜色都没收集到(遍历异常),
+//   ⚠ 与色板不同：渐变/图案**没有系统保留项**, 不做下标兜底。
+//   ⚠ 安全：与色板同理设"收集闸" —— 若连一个颜色都没收集到(遍历异常),
 //     拒绝删除, 防把整库渐变/图案清空。
-//   ⚠ 命名: "[无]"等非渐变项不会出现在 doc.gradients 里; 但个别文档存在
+//   ⚠ 命名："[无]"等非渐变项不会出现在 doc.gradients 里; 但个别文档存在
 //     不可删的内建项, 删除失败一律计入 failed 如实回报, 不静默跳过。
 
 // 统计未使用渐变(只读)
@@ -2715,14 +2729,14 @@ function pfClearUnusedGradPattern() {
     res.grad = gRes;
     res.patt = pRes;
     var parts = [];
-    parts.push("渐变: " + (gRes.removed > 0 ? "删除 " + gRes.removed + " 个（剩余 " + gRes.after + "）" : "无可删除（当前 " + gRes.after + " 个全部在用）")
+    parts.push("渐变：" + (gRes.removed > 0 ? "删除 " + gRes.removed + " 个(剩余 " + gRes.after + ")" : "无可删除(当前 " + gRes.after + " 个全部在用)")
       + (gRes.failed > 0 ? "，失败 " + gRes.failed + " 个：" + gRes.failedNames.join("、") : ""));
-    parts.push("图案: " + (pRes.removed > 0 ? "删除 " + pRes.removed + " 个（剩余 " + pRes.after + "）" : "无可删除（当前 " + pRes.after + " 个全部在用）")
+    parts.push("图案：" + (pRes.removed > 0 ? "删除 " + pRes.removed + " 个(剩余 " + pRes.after + ")" : "无可删除(当前 " + pRes.after + " 个全部在用)")
       + (pRes.failed > 0 ? "，失败 " + pRes.failed + " 个：" + pRes.failedNames.join("、") : ""));
     res.message = parts.join("；") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "清除未使用渐变/图案失败: " + String(err);
+    res.error = "清除未使用渐变/图案失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -2747,7 +2761,7 @@ function pfGetSwatchGroups(doc) {
   } catch (e) { return null; }
 }
 
-// 统计颜色组: { supported, total }
+// 统计颜色组：{ supported, total }
 //   supported=false 表示该版本 AI 不支持 swatchGroups(前端隐藏相关 UI)
 //   ⚠ v0.7.8: 真机诊断(AI 28.0.0) 证实 SwatchGroup **无法读取成员**(swatches 等全 undefined),
 //     故**不再统计"组内未使用色板"**(根本读不到), 只报告颜色组数量。
@@ -2781,11 +2795,11 @@ function pfClearUnusedSwatchGroups() {
     res.supported = true;
     res.groupsBefore = gs.length;
     try { res.groupsAfter = doc.swatchGroups.length; } catch (eA) { res.groupsAfter = -1; }
-    res.message = "颜色组：已跳过（当前 " + res.groupsBefore + " 个组，均保留）。" +
+    res.message = "颜色组：已跳过(当前 " + res.groupsBefore + " 个组，均保留)。" +
       "为避免误删组内色板，本版不再删除任何颜色组。";
   } catch (err) {
     res.ok = false;
-    res.error = "读取颜色组失败: " + String(err);
+    res.error = "读取颜色组失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -2846,7 +2860,7 @@ function pfClearUnusedSwatches() {
       var cur = doc.swatches;
       for (var i = 0; i < cur.length; i++) sws.push(cur[i]);
     } catch (eS) {
-      res.error = "读取色板失败: " + String(eS);
+      res.error = "读取色板失败：" + String(eS);
       return pfReturn(res);
     }
 
@@ -2875,18 +2889,18 @@ function pfClearUnusedSwatches() {
     res.failedNames = failed;
     res.kept = kept;
     res.message = (removed.length > 0
-      ? "已删除未使用色板 " + removed.length + " 个（剩余 " + after + " 个）"
-    : "未发现可删除的未使用色板（当前 " + after + " 个全部在用）") +
+      ? "已删除未使用色板 " + removed.length + " 个(剩余 " + after + " 个)"
+    : "未发现可删除的未使用色板(当前 " + after + " 个全部在用)") +
       (failed.length > 0 ? "，失败 " + failed.length + " 个：" + failed.join("、") + "。" : "。");
   } catch (err) {
     res.ok = false;
-    res.error = "清除未使用色板失败: " + String(err);
+    res.error = "清除未使用色板失败：" + String(err);
   }
   return pfReturn(res);
 }
 
 // ============================================================
-// 一键操作: 按需解锁/显示图层(含子图层)
+// 一键操作：按需解锁/显示图层(含子图层)
 // unlockAll=true 时解锁; showAll=true 时显示; 可单独或同时
 function pfUnlockLayer(layer, unlockAll, showAll, depth) {
   // v11.1(审查 ⑭): 补深度上限 64 —— 全站其余六处图层/对象递归(walkLayers / visitItem /
@@ -2921,13 +2935,13 @@ function pfUnlockItem(item) {
 }
 
 // ============================================================
-// 阻挡检测: 沿 parent 链向上(对象 → 组 → 图层 → 父图层)逐级检查
+// 阻挡检测：沿 parent 链向上(对象 → 组 → 图层 → 父图层)逐级检查
 // 修 bug: 旧逻辑只看文字所在图层,漏掉两类真实阻挡——
 //   1) 对象自身被 Ctrl+2 锁定(pageItem.locked,与图层锁定无关)
 //   2) 文字在被锁定的组(groupItem)里,或对象被 Ctrl+3 隐藏
 // 返回 {reason:"hidden"|"locked", node:阻挡节点, reasons:{...}, locked:bool, hidden:bool}
 // ⚠ v10.36 复核修正(审查 v10.35 指出): 这是**抽象改善, 不是实锤修复** ——
-//   在**主扫描路径**下 hidden 维度不可达: visitItem 的 `if (tn === "GroupItem")` 分支对
+//   在**主扫描路径**下 hidden 维度不可达：visitItem 的 `if (tn === "GroupItem")` 分支对
 //   隐藏组整支 return、`// 对象自身隐藏(Ctrl+3)` 处对自身隐藏对象整支 return、
 //   walkLayer 对隐藏图层整支跳过 ⇒ 能走到 pfBlockInfo 的对象必然自身可见 + 祖先可见 +
 //   所在图层可见, 故 fHidden 恒假, 新增的 hidden 字段在主路径下**不改变任何结果**。
@@ -3001,7 +3015,7 @@ function pfSymSource(it) {
 //   ⚠ 本函数是**等价改写, 不是行为变更**。逐条与抽取前对齐:
 //     · 图层预解锁只在 unlock 为真时做, 且只解锁不显示(pfUnlockLayer(ly, true, false));
 //     · 三组集合(doc.textFrames / pathItems / compoundPathItems)一律**倒序**遍历;
-//     · 顶层符号实例: 先解锁(unlock 为真时) → 再判阻挡 → 阻挡则 skipped++ 且**不下钻**;
+//     · 顶层符号实例：先解锁(unlock 为真时) → 再判阻挡 → 阻挡则 skipped++ 且**不下钻**;
 //     · 定义源内**嵌套**的 SymbolItem 只判阻挡、**不解锁** —— 抽取前三份实现都只给
 //       顶层实例累加 unlocked, 故这里刻意分成 hit(解锁+阻挡) 与 blocked(只阻挡)两个闸。
 //       ⚠ 不要图省事合成一个, 那会凭空多出"解锁了定义源内实例"这层副作用;
@@ -3010,7 +3024,7 @@ function pfSymSource(it) {
 //       pfRichBlackToK100 是**整条**。用开关保住各自原行为, 不在本轮顺手统一口径;
 //     · 符号嵌套深度上限 8(定义源内再套符号的防呆), 与抽取前同值。
 //
-//   ⚠ pfOutlineAll 有意**不并入**本函数: 它只处理 TextFrame、不遍历图形, 且
+//   ⚠ pfOutlineAll 有意**不并入**本函数：它只处理 TextFrame、不遍历图形, 且
 //     showAll 要 snapHiddenLayers / restoreObjs / 成功与 catch 两条路径上的
 //     pfRestoreVis() 复原, 解阻挡用的是 while + pfClearBlock(同时解 locked 与 hidden)
 //     而不是单向 pfUnlockItem —— 硬塞进来要多出四五个钩子分支, 比现在更难排查。
@@ -3027,7 +3041,7 @@ function pfEachActionTarget(doc, unlock, handlers, opt) {
     } catch (eUL) {}
   }
 
-  // ② 两道闸: hit = 解锁 + 阻挡判定(顶层对象用); blocked = 只判阻挡(定义源内用)
+  // ② 两道闸：hit = 解锁 + 阻挡判定(顶层对象用); blocked = 只判阻挡(定义源内用)
   function blocked(t) {
     if (pfBlockInfo(t)) { stat.skipped++; return true; }
     return false;
@@ -3039,7 +3053,7 @@ function pfEachActionTarget(doc, unlock, handlers, opt) {
   function doFrame(tf) { if (hit(tf)) return; hFrame(tf); }
   function doPath(pi) { if (hit(pi)) return; hPath(pi); }
 
-  // ③ 文档级三组集合(倒序: 与抽取前一致)
+  // ③ 文档级三组集合(倒序：与抽取前一致)
   try {
     var tfs = doc.textFrames;
     for (var i = tfs.length - 1; i >= 0; i--) doFrame(tfs[i]);
@@ -3070,19 +3084,19 @@ function pfEachActionTarget(doc, unlock, handlers, opt) {
       }
       if (kTn === "TextFrame") { doFrame(kIt); continue; }
       if (kTn === "SymbolItem") {
-        if (blocked(kIt)) continue;   // 嵌套实例: 只判阻挡, 不解锁
+        if (blocked(kIt)) continue;   // 嵌套实例：只判阻挡, 不解锁
         var kSrc = pfSymSource(kIt);
         if (kSrc && kSrc.pageItems) walkIn(kSrc, depth + 1);
         continue;
       }
-      doPath(kIt);   // PathItem / MeshItem / PlacedItem 等: 属性读写有 try 兜底
+      doPath(kIt);   // PathItem / MeshItem / PlacedItem 等：属性读写有 try 兜底
     }
   }
   try {
     var sis = doc.symbolItems;
     for (var si = 0; si < sis.length; si++) {
       var sIt = sis[si];
-      if (hit(sIt)) continue;   // 顶层实例: 解锁 + 阻挡
+      if (hit(sIt)) continue;   // 顶层实例：解锁 + 阻挡
       var sSrc = pfSymSource(sIt);
       if (sSrc && sSrc.pageItems) walkIn(sSrc, 0);
     }
@@ -3094,7 +3108,7 @@ function pfEachActionTarget(doc, unlock, handlers, opt) {
 // ============================================================
 // v9.4 一键清除叠印(明确要求新增的功能): 把文档里**全部**叠印关掉 —— 文字(字符级)
 //   与图形(pageItem 级)、填充与描边都算,口径与检查端完全一致。
-//   ⚠ 与转曲不同: **默认不解除任何锁定/隐藏** —— 阻挡的对象直接跳过并计数,如实回报。
+//   ⚠ 与转曲不同：**默认不解除任何锁定/隐藏** —— 阻挡的对象直接跳过并计数,如实回报。
 //   ⚠ 真机未验证(见 v9.4 交付说明): 能自证的只有 mock 下的读写与计数。
 function pfClearOverprint(unlockAll) {
   var res = { ok: false };
@@ -3143,13 +3157,13 @@ function pfClearOverprint(unlockAll) {
       (failed > 0 ? "，失败 " + failed + " 处" : "") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "清除叠印失败: " + String(err);
+    res.error = "清除叠印失败：" + String(err);
   }
   return pfReturn(res);
 }
 
 // ============================================================
-// 一键转曲: 只转曲"可见且未锁定"的文字
+// 一键转曲：只转曲"可见且未锁定"的文字
 // showAll/unlockAll 控制转曲前是否先解除隐藏/锁定;
 function pfOutlineAll(showAll, unlockAll) {
   var res = { ok: false };
@@ -3193,7 +3207,7 @@ function pfOutlineAll(showAll, unlockAll) {
     function pfOutlineOne(tf) {
       var info = null;
       try { info = pfBlockInfo(tf); } catch (e1) {}
-      // 按勾选状态逐层解除阻挡: 对象→组→图层可能叠多层锁定/隐藏,
+      // 按勾选状态逐层解除阻挡：对象→组→图层可能叠多层锁定/隐藏,
       // 旧版只解一层,遇到"锁定对象在锁定组内"会漏转(v3.3 修复),改为循环解除
       var guardB = 0;
       while (info && guardB++ < 10) {
@@ -3228,7 +3242,7 @@ function pfOutlineAll(showAll, unlockAll) {
           if (kSrc && kSrc.pageItems) pfOutlineInSym(kSrc, depth + 1);
           continue;
         }
-        // 复合路径/位图等非文字对象: 无文字可转
+        // 复合路径/位图等非文字对象：无文字可转
       }
     }
     try {
@@ -3282,7 +3296,7 @@ function pfOutlineAll(showAll, unlockAll) {
     //   但我原本藏起来的图层全冒出来了", 而且没有任何提示。
     try { pfRestoreVis(); } catch (eRV) {}
     res.ok = false;
-    res.error = "转曲失败: " + String(err);
+    res.error = "转曲失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -3328,7 +3342,7 @@ function pfLinkScope() {
     res.ok = true;
     res.all = c.all;
     res.hidden = c.hidden;
-  } catch (e) { res.error = "统计链接图失败: " + String(e); }
+  } catch (e) { res.error = "统计链接图失败：" + String(e); }
   return pfReturn(res);
 }
 
@@ -3355,7 +3369,7 @@ function pfEmbedAll() {
       if (!name || name === "") name = fp ? fp : "(链接图" + (i + 1) + ")";
 
       // v9.9: 全部走 AI 原生 embed() —— 矢量链接(PDF/AI/EPS)不再栅格化为 300ppi 位图。
-      //   起因: v9.8 的"先复制副本再栅格化"在部分稿上会**同时**留下 1 张 300ppi 位图
+      //   起因：v9.8 的"先复制副本再栅格化"在部分稿上会**同时**留下 1 张 300ppi 位图
       //   和 1 个原生嵌入对象(同一内容两份), 明确不要那张位图。
       try { it.embed(); done++; } catch (e2) { failed++; failedNames.push(name); }
     }
@@ -3366,7 +3380,7 @@ function pfEmbedAll() {
       (failed > 0 ? " 失败 " + failed + " 张:" + failedNames.join("、") + "。" : "");
   } catch (err) {
     res.ok = false;
-    res.error = "嵌入失败: " + String(err);
+    res.error = "嵌入失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -3386,7 +3400,7 @@ function pfOverprintRule(mode, lockFirst) {
     var acted = 0, failed = 0;
 
     // v12.27: 骨架并进 pfEachActionTarget(见该函数头), 本函数只剩规则判定与计数。
-    //   symCompoundItems: true —— 与 pfClearOverprint 同款: 符号定义源内复合路径**逐组件**
+    //   symCompoundItems: true —— 与 pfClearOverprint 同款：符号定义源内复合路径**逐组件**
     //   (历史行为, 旧注释标了"待统一", 本轮不动口径)。
     var stat = pfEachActionTarget(doc, lf, {
       frame: function (tf) {
@@ -3452,12 +3466,12 @@ function pfOverprintRule(mode, lockFirst) {
       (failed > 0 ? "，失败 " + failed + " 处" : "") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "叠印规则处理失败: " + String(err);
+    res.error = "叠印规则处理失败：" + String(err);
   }
   return pfReturn(res);
 }
-// 颜色是否命中规则: "white" 判**需处理叠印**(纯白 + 彩色); "k100" 判单黑。
-//   即: white 模式命中 = 非 k100 且 非 spot(= 纯白 white 或 彩色 color),
+// 颜色是否命中规则："white" 判**需处理叠印**(纯白 + 彩色); "k100" 判单黑。
+//   即：white 模式命中 = 非 k100 且 非 spot(= 纯白 white 或 彩色 color),
 //   与界面「需处理叠印」口径一致(否则"勾了清除需处理叠印, 彩色却还在")。
 function pfColorMatchMode(c, m) {
   try {
@@ -3476,22 +3490,22 @@ function pfAddK100Overprint(lockFirst) { return pfOverprintRule("k100", lockFirs
 //   2026-11-19: "油墨卡加个按钮吧, 四色黑 → 单黑"。
 //
 //     v11.91/11.92 曾按自动制版 Step4 的做法把填充/描边叠印一并设为 true
-//     (理由: 单黑不叠印会露白边), 明确不要这个副作用 ⇒ 本函数从此**不写**
+//     (理由：单黑不叠印会露白边), 明确不要这个副作用 ⇒ 本函数从此**不写**
 //     fillOverprint / strokeOverprint / overprintFill / overprintStroke 任何一个。
 //     ⚠ 原本就带叠印的对象, 转完仍带叠印(不去动它); 要不要叠印交给叠印卡那张卡管。
 //
 //   口径(与检查端**逐条同源**, 避免"报 N 处、点下去只改 M 处"):
-//     · 文字: 只处理填充(检查端文字侧只读 ca.fillColor) —— 与油墨总量/四色黑统计同口径;
-//     · 图形: 填充 + 描边(pathItems 与 compoundPathItems 各一遍);
+//     · 文字：只处理填充(检查端文字侧只读 ca.fillColor) —— 与油墨总量/四色黑统计同口径;
+//     · 图形：填充 + 描边(pathItems 与 compoundPathItems 各一遍);
 //     · 符号定义源下钻(与 pfOverprintRule 同一套), 否则符号里的四色黑点了没反应;
-//     · 隐藏/锁定对象: 不擅自改, 计入 skipped 如实回报(lockFirst 时才先解锁)。
+//     · 隐藏/锁定对象：不擅自改, 计入 skipped 如实回报(lockFirst 时才先解锁)。
 //
 //   ⚠ 与自动制版刻意不同的两处:
 //     ① **不做**"裁切路径只处理描边"那条特殊分支 —— 这里按对象本身读写, 不碰 clipping 语义;
 //     ② 复合路径按**自身**读写(与 pfOverprintRule 一致), 不逐组件改 —— 同一复合路径的
 //        各组件共用一个填充, 逐组件写等于重复写同一笔, 还会让"改了 N 处"虚高。
 //
-//   写后核验: 每个改过的通道都读回一次, 必须是 pfIsK100Raw(单黑) 才计 acted。
+//   写后核验：每个改过的通道都读回一次, 必须是 pfIsK100Raw(单黑) 才计 acted。
 function pfRichBlackToK100(lockFirst) {
   var res = { ok: false };
   try {
@@ -3514,7 +3528,7 @@ function pfRichBlackToK100(lockFirst) {
       frame: function (tf) {
         try {
           var ca = tf.textRange.characterAttributes;
-          // v12.12(原话: "文字描边也判断可以么"): 填充与描边**各判各改**。
+          // v12.12(原话："文字描边也判断可以么"): 填充与描边**各判各改**。
           //   原实现是 `if (!fc || !pfRichBlackChk(fc)) return;` —— 填充不是四色黑就整帧早退,
           //   描边永远没机会被处理, 于是"检查端报了描边、动作端转不到"。
           var fc = null;
@@ -3523,7 +3537,7 @@ function pfRichBlackToK100(lockFirst) {
             try {
               // v11.93: 只写颜色 —— 叠印一个都不碰(见函数头)
               ca.fillColor = k100();
-              // 核验: 颜色确为单黑
+              // 核验：颜色确为单黑
               var nf = null;
               try { nf = ca.fillColor; } catch (eV1) {}
               if (pfIsK100Raw(nf)) acted++; else failed++;
@@ -3576,13 +3590,13 @@ function pfRichBlackToK100(lockFirst) {
 
     res.ok = true;
     res.acted = acted; res.skipped = skipped; res.failed = failed; res.unlocked = unlocked;
-    res.message = (acted > 0 ? "四色黑已转单黑 " + acted + " 处（C0 M0 Y0 K100，叠印状态未改动）" : "未发现四色黑（四通道之和 >=" + PF_RB_SUM + "%）") +
+    res.message = (acted > 0 ? "四色黑已转单黑 " + acted + " 处(C0 M0 Y0 K100，叠印状态未改动)" : "未发现四色黑(四通道之和 ≥" + PF_RB_SUM + "%)") +
       (lf && unlocked > 0 ? "，解除锁定 " + unlocked + " 处" : "") +
-      (skipped > 0 ? "，跳过 " + skipped + " 处（锁定/隐藏，状态未改动）" : "") +
-      (failed > 0 ? "，失败 " + failed + " 处（写入后核验未通过，请人工检查）" : "") + "。";
+      (skipped > 0 ? "，跳过 " + skipped + " 处(锁定/隐藏，状态未改动)" : "") +
+      (failed > 0 ? "，失败 " + failed + " 处(写入后核验未通过，请人工检查)" : "") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "四色黑转单黑失败: " + String(err);
+    res.error = "四色黑转单黑失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -3600,7 +3614,7 @@ function pfRichBlackToK100(lockFirst) {
 //     专色压在四色上(重叠) ....... 算相邻 ⇒ 要加
 // v11.96(2026-11-23): **已经有其他颜色描边的图元一律不动。**
 //   描边是原设计的一部分(白边、金边、客户指定描边), 拿陷印描边去覆盖它是改稿不是修稿。
-// v11.96 同日: 纸色[Paper] / 白色[White] 在 DOM 里是 SpotColor 壳, 必须按"无墨"归类
+// v11.96 同日：纸色[Paper] / 白色[White] 在 DOM 里是 SpotColor 壳, 必须按"无墨"归类
 //   (见 pfIsNoInkSpot) —— 否则它们既进邻居池又不当遮挡物, "白块隔开两层墨"完全失效。
 //   ⇒ **两侧都要过相邻判定**, 侧别不同、邻居口径不同:
 //     · 专色 → 与「四色 或 另一个专色」相邻才加(bbox 接触/重叠)
@@ -3609,18 +3623,18 @@ function pfRichBlackToK100(lockFirst) {
 //
 // 相邻判定 = geometricBounds 矩形间隙近似:
 //   横、纵间隙都 <= PF_TRAP_TOL(pt) 即判相邻(重叠时间隙为 0)。
-//   ⚠ 误报场景: L 形/斜切/镂空 —— 盒子碰上了但图形没碰 ⇒ 给不挨专色的四色也加了描边,
+//   ⚠ 误报场景：L 形/斜切/镂空 —— 盒子碰上了但图形没碰 ⇒ 给不挨专色的四色也加了描边,
 //     它若压在别的四色上会混色。已确认接受此近似。
 //
 // ⚠ 描边只能整圈(无"只画某条边"的脚本接口) ⇒ 需要加的专色, 其贴白那侧也会外扩 W/2。
 //   即"专色贴白不加"只能做到"不为白而加", 做不到"加了之后白侧没有描边"。
 // ⚠ 叠印 = 两墨叠加 ⇒ 专色压在专色/四色上, 交界出现混色带(工艺代价, 已确认)。
 
-// 相邻容差: 0.05mm ≈ 0.14pt。共边图形 bbox 间隙通常是 0(或极小浮点差), 留一点余量。
+// 相邻容差：0.05mm ≈ 0.14pt。共边图形 bbox 间隙通常是 0(或极小浮点差), 留一点余量。
 var PF_TRAP_TOL = 0.2;   // pt
 
 // v11.97: 选全 → 执行 之间的**交接名单**。
-//   根因: 执行端按 `doc.selection` 反推要处理谁。而 Illustrator 的选区是**有损的**:
+//   根因：执行端按 `doc.selection` 反推要处理谁。而 Illustrator 的选区是**有损的**:
 //     ① 组内子对象赋值 `doc.selection = [...]` 会**上浮成父组**(隔离模式之外选不中孙子);
 //     ② 只要有一个对象不可选, 整批赋值抛异常, 退回逐个 `selected = true` 时**静默失败**;
 //     ③ 多图层/锁定态下选区的实际内容与赋进去的数组并不老是等价。
@@ -3632,8 +3646,8 @@ var PF_TRAP_DOC = null;
 //   为什么必须单独认出来(2026-11-23 的条码案例):
 //     纸色[Paper] 与 白色[White] 在 AI 的 DOM 里都是 **SpotColor 壳**, 只按 typename 分类
 //     会把它们当成"专色" ⇒ 既进了陷印邻居池、又**不承担遮挡作用**。而白色在整套规则里
-//     有两个职责: ① 自己不加描边; ② 把上下两个墨层隔开(专色压白不陷印)。
-//   ⚠ 只认"确实不上墨"的: 名字是白色/纸色, 或 tint 为 0, 或 Process 壳折算后四通道全 0。
+//     有两个职责：① 自己不加描边; ② 把上下两个墨层隔开(专色压白不陷印)。
+//   ⚠ 只认"确实不上墨"的：名字是白色/纸色, 或 tint 为 0, 或 Process 壳折算后四通道全 0。
 var PF_WHITE_SW = /^(?:\[?(?:纸色|白色|White|Paper)\]?)$/i;
 function pfIsNoInkSpot(c) {
   try {
@@ -3658,10 +3672,10 @@ function pfIsNoInkSpot(c) {
   return false;
 }
 
-// 填充色分类: "spot" 专色 / "white" 白色(不上墨) / "cmyk" 四色 / "other" 渐变图案等
+// 填充色分类："spot" 专色 / "white" 白色(不上墨) / "cmyk" 四色 / "other" 渐变图案等
 //   ⚠ v12.13(2026-11-25 "问题11.25.ai" 真机实测): **灰度 0% 与 RGB 纯白也是"白"**。
 //     灰 0 与 RGB 255/255/255 在视觉与制版上都等同于纸白, 必须与 C0M0Y0K0 同待遇。
-//     ⚠ 只认"真的不上墨"的: 灰 1% 以上、RGB 不到纯白, 仍然归 "other" 不参与(不做过度扩张)。
+//     ⚠ 只认"真的不上墨"的：灰 1% 以上、RGB 不到纯白, 仍然归 "other" 不参与(不做过度扩张)。
 function pfFillKind(c) {
   if (!c) return "other";
   var t = "";
@@ -3721,7 +3735,7 @@ function pfNodeFill(node) {
 }
 
 // v11.96: 半强度地判"同一个颜色族" —— 只看**色板/四值**, 不要求 tint 完全相等。
-//   用途: 区分"这条描边是照我们的口径加的"(同族, 可以对齐 tint) 还是"原设计另画的一条"
+//   用途：区分"这条描边是照我们的口径加的"(同族, 可以对齐 tint) 还是"原设计另画的一条"
 //   (别的颜色, 一个像素都不能动)。tint 差异(60% 填充 + 100% 描边)属于前者 —— 那正是
 //   v11.73 修过的老 bug(把 tint 100 的描边误判成"已处理"), 不能因为本轮改了跳过规则
 //   又把它放回来。
@@ -3748,7 +3762,7 @@ function pfSameFamily(a, b) {
 //   ⚠ v11.95(2026-11-24): 1 和 2 **行为已经一致 —— 都一动不动**。
 //   2026-11-23: "如果专色本身有其他颜色的描边，按按钮后不要把描边改成专色描边
 //   并叠印，只改没有描边的专色进行描边。"
-//   ⚠ 判"同族"而不是"完全相同"见 pfSameFamily 的说明: tint 不同仍是同一条陷印描边。
+//   ⚠ 判"同族"而不是"完全相同"见 pfSameFamily 的说明：tint 不同仍是同一条陷印描边。
 function pfStrokeStateOf(t, fc) {
   if (!t) return 0;
   var sOn = false; try { sOn = (t.stroked === true); } catch (e0) { sOn = false; }
@@ -3756,7 +3770,7 @@ function pfStrokeStateOf(t, fc) {
   var w = 0; try { w = t.strokeWidth; } catch (e1) { w = 0; }
   if (!(typeof w === "number" && w > 0)) return 0;
   var sc = null; try { sc = t.strokeColor; } catch (e2) { sc = null; }
-  if (!sc) return 0;                     // 描边开着却读不到颜色 ⇒ 当没有处理(保守: 不去动它)
+  if (!sc) return 0;                     // 描边开着却读不到颜色 ⇒ 当没有处理(保守：不去动它)
   try { return pfSameFamily(sc, fc) ? 1 : 2; } catch (e3) {}
   return 2;
 }
@@ -3764,7 +3778,7 @@ function pfStrokeState(pi, fc) {
   var st = pfStrokeStateOf(pi, fc);
   if (st > 0) return st;
   // v12.13: 复合路径自身读不到 stroked/strokeWidth/strokeColor(AI 28.0.0 实测)
-  //   ⇒ 回退到子路径: **任一**子路径有描边就算"有"。
+  //   ⇒ 回退到子路径：**任一**子路径有描边就算"有"。
   //   不这么做的话, 转曲文字上原设计画好的描边会被当成"没描边", 再被面板盖一层。
   var subs = null; try { subs = pi.pathItems; } catch (e4) { subs = null; }
   if (!subs) return st;
@@ -3776,7 +3790,7 @@ function pfStrokeState(pi, fc) {
   return 0;
 }
 
-// 递归一个节点: 组往下钻, 文字单独回调(kind="text"), 路径交出去(kind="path")
+// 递归一个节点：组往下钻, 文字单独回调(kind="text"), 路径交出去(kind="path")
 function pfSpotWalk(node, fn, depth) {
   if (depth === undefined) depth = 0;
   if (depth > PF_MAX_DEPTH) return;
@@ -3867,10 +3881,10 @@ function pfBBoxNear(a, b, tol) {
 // ============================================================
 // v11.95: 相邻判定补上"遮挡"这一维(2026-11-23 报的两个 bug)
 // ------------------------------------------------------------
-// 症状: 底层四色 / 中层白色 / 顶层专色, 三者 bbox 层层叠合 ⇒ 底层四色与顶层专色
+// 症状：底层四色 / 中层白色 / 顶层专色, 三者 bbox 层层叠合 ⇒ 底层四色与顶层专色
 //   被判成"相邻" ⇒ ① 四色被误加描边(四色只该与**直接接触**的专色陷印);
 //   ② 那个只贴白/被白隔开的专色也被拉进陷印名单。
-// 根因: pfBBoxNear 只看矩形是否交叠, 既不认 z 序, 也不认中间夹的东西。白色对象
+// 根因：pfBBoxNear 只看矩形是否交叠, 既不认 z 序, 也不认中间夹的东西。白色对象
 //   虽然被排除在邻居池外(专色压白不陷印 —— 这条规则本身是对的), 但"排除"被做成了
 //   "完全无视", 于是白色既不是相邻源、也**不承担分隔作用**。
 // 三条判据(必须全中):
@@ -3903,7 +3917,7 @@ var PF_OCC_MAX = 5000;        // 池子超过这个数 ⇒ 放弃遮挡判定
 //   会落进 pfObstructed 的 `if (n > PF_OCC_MAX) return false` 分支(放弃遮挡判定),
 //   陷印会**静默多报**(把被遮挡的当成"相邻需要陷印")。改任一处必须同改另一处。
 // v12.16(2026-11-26 的「条码.ai」实测): 400 -> **2000**。
-//   ⚠ 代价: 每一对近邻要扫的切片变长。实测 1805 条的稿从 142ms 涨到 181ms(Node),
+//   ⚠ 代价：每一对近邻要扫的切片变长。实测 1805 条的稿从 142ms 涨到 181ms(Node),
 //     真机 ExtendScript 约慢 5~10 倍但同样是毫秒级到秒级; 若将来遇到超大稿变卡,
 //     先降 PF_OCC_MAX(整池上限), 别把这里改回 400 —— 那会让条码类对象重新被误判。
 var PF_OCC_SPAN_MAX = 2000;
@@ -3952,15 +3966,15 @@ function pfEntryOf(items, it) {
   return null;
 }
 
-// v12.59(性能: 邻接判定加空间网格): 候选集缩小, 判定规则一个字不改。
-//   背景: v12.57/12.58 之前, 每个专色都要线性遍历整个 peers 池(专色+四色), 每个四色
+// v12.59(性能：邻接判定加空间网格): 候选集缩小, 判定规则一个字不改。
+//   背景：v12.57/12.58 之前, 每个专色都要线性遍历整个 peers 池(专色+四色), 每个四色
 //     又要线性遍历 spots ⇒ 包装稿几千条路径时是 O(N·M)。大稿里「专色」这一段
 //     只占 1.1s, 但条码/角标类稿子条数一多就会明显; 且这段以后还会被反复调用。
-//   做法: 把 peers / spots 按 72pt 网格登记一次(box.left 落格), 查询时只取「查询盒 ± tol」
+//   做法：把 peers / spots 按 72pt 网格登记一次(box.left 落格), 查询时只取「查询盒 ± tol」
 //     覆盖到的格子。**关键是这个剪枝是无损的**: 两个盒子只要 pfBBoxNear 成立(任一方向
 //     间隙 ≤ tol), 它们的 x 区间与 y 区间就必然各自在「A ± tol」范围内相交 ⇒ 交叠点所在
 //     的那个格子同时被两边覆盖 ⇒ 一定被查到。
-//   兜底: 单个对象覆盖格子数 > PF_NEAR_MAX_CELLS ⇒ 进 overflow, 每次都参与(不漏判);
+//   兜底：单个对象覆盖格子数 > PF_NEAR_MAX_CELLS ⇒ 进 overflow, 每次都参与(不漏判);
 //     查询范围过大或坐标异常(非有限数) ⇒ 直接返回整个池子, 退回完整扫描。
 //   同族跳过 / 遮挡否决仍在候选集上逐条跑, 顺序无关(只问"有没有一个能成立”)。
 var PF_NEAR_CELL = 72;        // pt, 约 1 英寸; 只影响性能, 不影响判定精度
@@ -4021,7 +4035,7 @@ function pfNearIndexCandidates(box, idx, tol) {
 // 该图元是否与 peers 里**除自己以外**的任一项相邻
 //   self : 自己的 pageItem 引用 —— 必须传! peers 池里含自己(专色的邻居包括别的专色),
 //          不按引用排除会让每个专色都"与自己相邻" ⇒ 退化成"一律加"。
-//          ⚠ 不能靠 item.it === ... 判断: 手搓的 box 没有 .it 属性, 那个比较恒为 false。
+//          ⚠ 不能靠 item.it === ... 判断：手搓的 box 没有 .it 属性, 那个比较恒为 false。
 //   ⚠ 注意 peers 池**本身**决定规则(专色看 专色+四色 / 四色只看专色), 遮挡判定只是
 //     在"已判相邻"的基础上再做一次否决, 不改变谁能当邻居。
 //   index(v12.59): 可选的 pfNearIndexBuild 结果; 不传就保持原来的完整扫描(老调用点/单测不受影响)。
@@ -4095,7 +4109,7 @@ function pfSpotScan(doc) {
     if (fc && pfIsK100Raw(fc)) continue;
     if (!pfNearPeer(cmyks[i], spots, PF_TRAP_TOL, cmyks[i].it, col.items, spotIndex)) continue;   // 四色的相邻源只认专色
     ss = fc ? pfStrokeState(cmyks[i].it, fc) : 0;
-    if (ss === 2) { st.strokeKept++; continue; }     // 同上: 别的颜色的描边不动
+    if (ss === 2) { st.strokeKept++; continue; }     // 同上：别的颜色的描边不动
     st.cmykAdj++;
     if (ss === 1) st.cmykAdjDone++;
   }
@@ -4163,7 +4177,7 @@ function pfSpotSelectAll() {
       catch (eSel) {
         // v11.97: 不再 return —— 高亮失败不该连累处理(名单已经拿到手了)。
         //   原实现这里直接返回错误, execActionMulti 是 fail-fast ⇒ 第二步(真正加描边)根本不会跑。
-        selErr = "（其中部分对象无法高亮，但处理仍按名单执行）";
+        selErr = "(其中部分对象无法高亮，但处理仍按名单执行)";
       }
     }
 
@@ -4175,12 +4189,12 @@ function pfSpotSelectAll() {
       ? "已选中 " + nSpot + " 个专色" + (nCmyk > 0 ? " + " + nCmyk + " 个与专色相邻的四色" : "") +
         "，共 " + list.length + " 个对象" + selErr
     : "未发现需要陷印的专色/相邻四色图元") +
-      (nIdle > 0 ? "（另有 " + nIdle + " 个专色只与白色/空白相邻，按规则不处理）" : "") +
-      (nKept > 0 ? "（另有 " + nKept + " 个已有其他颜色的描边，不改动）" : "") +
-      (skipped > 0 ? "（另有 " + skipped + " 个锁定/隐藏对象未选中，需先解锁）" : "") + "。";
+      (nIdle > 0 ? "(另有 " + nIdle + " 个专色只与白色/空白相邻，按规则不处理)" : "") +
+      (nKept > 0 ? "(另有 " + nKept + " 个已有其他颜色的描边，不改动)" : "") +
+      (skipped > 0 ? "(另有 " + skipped + " 个锁定/隐藏对象未选中，需先解锁)" : "") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "选中失败: " + String(err);
+    res.error = "选中失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -4303,7 +4317,7 @@ function pfAlignAiaText(which, wPt) {
 }
 
 // 描边外扩量(可见边界比几何边界多出多少) —— 判"内描边到底有没有真的写进去"
-//   居中: 外扩 ≈ 描边宽; 内描边: 外扩 ≈ 0。读不到就返回 null(不硬判)
+//   居中：外扩 ≈ 描边宽; 内描边：外扩 ≈ 0。读不到就返回 null(不硬判)
 function pfStrokeGrown(it) {
   try {
     var g = it.geometricBounds, v = it.visibleBounds;
@@ -4319,7 +4333,7 @@ function pfStrokeGrown(it) {
 //   ① 写不进去的属性在 ExtendScript 里**不抛异常**, 只在包装对象上留个影子属性 ——
 //      v12.49 那版 `t.strokeWidth = wPt` 对复合路径"成功"返回 true, 子路径却还是 Action 写的 1pt,
 //      于是内描边看着写成、粗细却是 0.353mm;
-//   ② 现在改成: 先解析可写目标(路径自身 / 复合路径的子路径), 逐个写, 逐个**回读**核验 ——
+//   ② 现在改成：先解析可写目标(路径自身 / 复合路径的子路径), 逐个写, 逐个**回读**核验 ——
 //      回读值不等于 wPt 的算没写成(调用方计 bad, 不再默默留一条 1pt 的线)。
 function pfStrokeWritable(t) {
   var selfOk = false;
@@ -4343,7 +4357,7 @@ function pfTrapRewriteStroke(t, wPt) {
   return ok > 0;
 }
 
-// 批量设对齐: 一次 Action 处理整批(逐个选中 → doScript → 还原原选择 → 逐个核验)
+// 批量设对齐：一次 Action 处理整批(逐个选中 → doScript → 还原原选择 → 逐个核验)
 //   list: 顶层图元数组(复合路径要给复合路径本身, 不能给子路径 —— 子路径选不中)
 //   返回 { tried, ok, bad, unv, why }
 function pfTrapAlignBatch(list, wPt, which) {
@@ -4359,7 +4373,7 @@ function pfTrapAlignBatch(list, wPt, which) {
     try { it.selected = true; selOk = true; } catch (eS) { selOk = false; }
     if (!selOk) continue;                       // 锁层/隐藏选不上 —— 自己会报上去
     picked.push(it);
-    vb0.push(pfStrokeGrown(it));                // 基线: 此刻还是居中态
+    vb0.push(pfStrokeGrown(it));                // 基线：此刻还是居中态
   }
   out.tried = picked.length;
   out.bad += (list.length - picked.length);     // 选不上的(锁层/隐藏)也算没做成
@@ -4389,7 +4403,7 @@ function pfTrapAlignBatch(list, wPt, which) {
   for (i = 0; i < picked.length; i++) {
     var t = picked[i], wrote = false;
     wrote = pfTrapRewriteStroke(t, wPt);          // 复合路径会落到子路径
-    // 核验: 当前外扩量 —— 内描边应 ≈ 0, 居中应 ≈ 宽
+    // 核验：当前外扩量 —— 内描边应 ≈ 0, 居中应 ≈ 宽
     var d = pfStrokeGrown(t);
     if (!wrote) { out.bad++; continue; }
     if (d === null) { out.unv++; continue; }        // 读不到边界 ⇒ 不硬判, 单独计数
@@ -4404,7 +4418,7 @@ function pfTrapAlignBatch(list, wPt, which) {
 }
 // v11.95: **只要有描边就一律不动** —— 不看颜色、不看宽度、不看叠印。
 // v12.48: 多一个 align 参数("center" 缺省 / "inside") —— 只决定**新建**这条描边的
-//   对齐方式: inside 时整条墨带压在本对象内侧, 外侧一点不外扩(顺带: 那一处的陷印也就不存在了,
+//   对齐方式：inside 时整条墨带压在本对象内侧, 外侧一点不外扩(顺带：那一处的陷印也就不存在了,
 //   墨没越界)。**已加过描边的对象仍然一个属性都不碰** —— 换设置不会去改旧的(2026-12-03 定)。
 function pfTrapStrokeApply(pi, wPt, fc, k, align) {
   var out = { r: "nofill", k: "" };
@@ -4447,7 +4461,7 @@ function pfTrapStrokeApply(pi, wPt, fc, k, align) {
       t.strokeOverprint = true;
     } catch (e5) { threw = true; }
     if (threw) { bad++; continue; }
-    // 核验: 1=写成同族描边 / -1=该类型读不回来(只能信写入) / 其余(0, 2)=没写进去
+    // 核验：1=写成同族描边 / -1=该类型读不回来(只能信写入) / 其余(0, 2)=没写进去
     var v = -1;
     try { v = pfStrokeStateOf(t, fc); } catch (e6) { v = -1; }
     if (v === 1 || v === -1) anyOk = true; else bad++;
@@ -4456,7 +4470,7 @@ function pfTrapStrokeApply(pi, wPt, fc, k, align) {
   return out;
 }
 
-// 执行: 给专色填充图元加同色描边 + 描边叠印
+// 执行：给专色填充图元加同色描边 + 描边叠印
 //   strokeMM: **描边宽度**(mm), 缺省 0.2。面板上填 0.2 就是 0.2, 没有隐含的 2 倍换算。
 //   align(v12.48): "center" 缺省(居中, 外扩宽的一半) / "inside"(内描边, 外侧不外扩)。
 //     ⚠ 只对新建的描边生效; 已有描边的对象照旧一个属性都不碰。
@@ -4477,8 +4491,8 @@ function pfSpotTrap(strokeMM, align) {
     var alignQ = [];
     var whiteSkip = 0, otherSkip = 0, cmykFar = 0, textSkipped = 0, spotIdle = 0, strokeKept = 0;
 
-    // 参照池: **全文档**专色 + 四色 —— 判定相邻要看真实邻居, 不能只看选中范围。
-    //   白色对象不在池里: 专色压白/贴白按规则不陷印, 白色也不能把邻居"拉进"处理名单。
+    // 参照池：**全文档**专色 + 四色 —— 判定相邻要看真实邻居, 不能只看选中范围。
+    //   白色对象不在池里：专色压白/贴白按规则不陷印, 白色也不能把邻居"拉进"处理名单。
     var col = pfTrapCollect(doc);
     var spots = [], cmyks = [], ci, cn = col.items.length;
     for (ci = 0; ci < cn; ci++) {
@@ -4498,7 +4512,7 @@ function pfSpotTrap(strokeMM, align) {
     if (PF_TRAP_PENDING && PF_TRAP_PENDING.length > 0 && PF_TRAP_DOC === doc) {
       roots = PF_TRAP_PENDING; useSel = true; fromPending = true;
     }
-    // 一次性: 不管走哪个分支都立刻清掉 —— 绝不让这一份名单漏到下一轮(可能已换文档)
+    // 一次性：不管走哪个分支都立刻清掉 —— 绝不让这一份名单漏到下一轮(可能已换文档)
     PF_TRAP_PENDING = null; PF_TRAP_DOC = null;
     if (!fromPending) {
       try {
@@ -4511,11 +4525,11 @@ function pfSpotTrap(strokeMM, align) {
         res.acted = 0; res.already = 0; res.locked = 0; res.failed = 0;
         res.width = pfRound(swMM); res.align = al;   // v12.48
         res.message = (spots.length > 0)
-          ? "未发现需要陷印的专色（" + spots.length + " 个专色都只与白色/空白相邻）。"
+          ? "未发现需要陷印的专色(" + spots.length + " 个专色都只与白色/空白相邻)。"
         : "未发现专色填充对象。";
         return pfReturn(res);
       }
-      res.error = "请先选中要处理的对象 —— 或直接点「选中所有专色并加描边叠印」按钮(先自动全选专色 + 相邻四色, 再处理)。";
+      res.error = "请先选中要处理的对象 —— 或直接点「一键加描边叠印」按钮(先自动全选专色 + 相邻四色, 再处理)。";
       return pfReturn(res);
     }
 
@@ -4534,14 +4548,14 @@ function pfSpotTrap(strokeMM, align) {
       //   认不到就退回手搓 box(没 z, pfObstructed 自动跳过), 保持旧行为不会误伤。
       var box = pfEntryOf(col.items, pi) || { l: b[0], t: b[1], r: b[2], b: b[3] };
       if (k === "spot") {
-        // 专色: 与四色或另一个专色相邻才加; 只贴白/空白 ⇒ 跳过
+        // 专色：与四色或另一个专色相邻才加; 只贴白/空白 ⇒ 跳过
         if (!pfNearPeer(box, peers, PF_TRAP_TOL, pi, col.items, peerIndex)) { spotIdle++; return; }
       } else {
         // v12.18: 单黑(K100)一律不加描边叠印 —— 口径同 pfSpotScan / pfSpotSelectAll。
         //   故意**不**计进 cmykFar: 它本来就不该处理, 报成「不贴专色的四色 N 个未处理」
         //   会让人以为漏了一批, 所以静默跳过。
         if (pfIsK100Raw(fc)) return;
-        // 四色: 只认专色做相邻源; 贴四色/白色 ⇒ 跳过
+        // 四色：只认专色做相邻源; 贴四色/白色 ⇒ 跳过
         if (!pfNearPeer(box, spots, PF_TRAP_TOL, pi, col.items, spotIndex)) { cmykFar++; return; }
       }
       // 锁定/隐藏一律不动(需用户先解锁, 与叠印卡同一原则)
@@ -4586,14 +4600,14 @@ function pfSpotTrap(strokeMM, align) {
     var head = (res.acted > 0)
       ? "已加描边叠印：专色 " + actedSpot + " 个" +
         (actedCmyk > 0 ? "、相邻四色 " + actedCmyk + " 个" : "") +
-        "（描边宽 " + pfRound(swMM) + " mm" + (al === "inside" ? "，内描边" : "") + "）"
+        "(描边宽 " + pfRound(swMM) + "mm" + (al === "inside" ? "，内描边" : "") + ")"
     : "未新增描边";
     res.message = head +
       (ar.ok > 0 ? "，内描边已生效 " + ar.ok + " 个" : "") +
-      (ar.bad > 0 ? "，内描边没写成 " + ar.bad + " 个（仍是居中描边）" : "") +
+      (ar.bad > 0 ? "，内描边没写成 " + ar.bad + " 个(仍是居中描边)" : "") +
       (ar.unv > 0 ? "，内描边未能核验 " + ar.unv + " 个" : "") +
       (already > 0 ? "，已是目标状态 " + already + " 个" : "") +
-      (strokeKept > 0 ? "，已有描边 " + strokeKept + " 个（粗细/颜色/叠印一律不改动）" : "") +
+      (strokeKept > 0 ? "，已有描边 " + strokeKept + " 个(粗细/颜色/叠印一律不改动)" : "") +
       (spotIdle > 0 ? "，只贴白/空白的专色 " + spotIdle + " 个未处理" : "") +
       (whiteSkip > 0 ? "，白色对象 " + whiteSkip + " 个未处理" : "") +
       (cmykFar > 0 ? "，不贴专色的四色 " + cmykFar + " 个未处理" : "") +
@@ -4603,16 +4617,16 @@ function pfSpotTrap(strokeMM, align) {
       (failed > 0 && !(ar.bad > 0) ? "，失败 " + failed + " 个" : "") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "专色描边处理失败: " + String(err);
+    res.error = "专色描边处理失败：" + String(err);
   }
   return pfReturn(res);
 }
 
 // ============================================================
 // v12.80(2026-12-09): 卡⑨ 的第二颗键 —— 只对**当前选中**的路径补描边叠印。
-//   与 pfSpotTrap 的分工: 那颗自己算名单、先全选再处理; 这颗不选、也不判相邻 ——
+//   与 pfSpotTrap 的分工：那颗自己算名单、先全选再处理; 这颗不选、也不判相邻 ——
 //   选中谁就是谁(专门用来补规则跳过的那批, 比如只贴白但他知道要陷印的专色)。
-//   口径: 已有描边 ⇒ **只开 strokeOverprint**, 颜色 / 宽度 / 对齐一个字不改;
+//   口径：已有描边 ⇒ **只开 strokeOverprint**, 颜色 / 宽度 / 对齐一个字不改;
 //         没有描边 ⇒ 按填充同色新建一条(宽度与对齐同 pfSpotTrap) + 描边叠印;
 //         无填充 / 白色 / 渐变图案 / RGB 灰度 / 单黑 / 文字 / 锁定隐藏 一律跳过。
 function pfOvpTargets(node) {
@@ -4670,7 +4684,7 @@ function pfSpotTrapSel(strokeMM, align) {
     function applyOne(pi) {
       var fo = pfNodeFill(pi);
       var fc = fo.c || null;
-      // 有描边(同族或别色) ⇒ 只补叠印: 这是"选中加描边叠印"与 pfSpotTrap 最大的不同,
+      // 有描边(同族或别色) ⇒ 只补叠印：这是"选中加描边叠印"与 pfSpotTrap 最大的不同,
       //   面板上那颗自动键对已有描边一律不动, 手动键则必须把叠印打上(用户点它就是要这个)
       var st = pfStrokeState(pi, fc);
       if (st > 0) {
@@ -4728,22 +4742,22 @@ function pfSpotTrapSel(strokeMM, align) {
     if (locked > 0) parts.push("锁定隐藏 " + locked + " 个");
     if (textSkipped > 0) parts.push("文字 " + textSkipped + " 处");
     if (failed > 0) parts.push("失败 " + failed + " 个");
-    res.message = "选中 " + sn + " 个: " + (parts.length ? parts.join("，") : "没有可处理的对象") +
-      "。(描边宽 " + pfRound(swMM) + " mm" + (al === "inside" ? "，内描边" : "") + ")";
+    res.message = "选中 " + sn + " 个：" + (parts.length ? parts.join("，") : "没有可处理的对象") +
+      "。(描边宽 " + pfRound(swMM) + "mm" + (al === "inside" ? "，内描边" : "") + ")";
   } catch (err) {
     res.ok = false;
-    res.error = "选中加描边叠印失败: " + String(err);
+    res.error = "选中加描边叠印失败：" + String(err);
   }
   return pfReturn(res);
 }
 
 // ============================================================
 // v10.15: 删除全部隐藏对象(zhiban v10.14~15 同源移植) —— 只删对象, 隐藏图层本身保留。
-//   范围: **可见图层内**的隐藏组/Ctrl+3 隐藏对象; 隐藏图层(含子图层)整支跳过,
+//   范围：**可见图层内**的隐藏组/Ctrl+3 隐藏对象; 隐藏图层(含子图层)整支跳过,
 //   层内对象一律不删 —— "删干净"到可见图层为止, 隐藏图层交由人工处理(要求)。
 // ============================================================
 // v11.16: 卡⑨ 由「空文本」扩成「清理」—— 对照 Illustrator 自带
-//   「对象 > 路径 > 清理」的三个勾选项: 游离点 / 未上色对象 / 空文本路径。
+//   「对象 > 路径 > 清理」的三个勾选项：游离点 / 未上色对象 / 空文本路径。
 //   口径(扫描 pfCleanupScan 与删除 pfCleanup 共用同一套 pfJunkEach, 避免"报 N 删 M"):
 //     ① 游离点  = 只有一个锚点的 PathItem(pathPoints.length === 1)。guides 一律不算、不碰。
 function pfIsBlankText(s) {
@@ -4761,11 +4775,11 @@ function pfJunkEach(doc, cb, inv) {
   var i, n;
   // ============================================================
   // v11.33(真机实测): 枚举从"文档级集合逐个索引"改成"一次树递归"。
-  //   为什么改: doc.pathItems 按下标取值随下标线性变慢 —— 3374 条路径全量索引
+  //   为什么改：doc.pathItems 按下标取值随下标线性变慢 —— 3374 条路径全量索引
   //   要 476ms, 而同一棵树走递归只要 7.9ms, 同机同稿差 47.5 倍。
   //   口径逐条核对过, 三类对象的判定结果与旧实现完全一致:
   //     · 含组内对象; 含隐藏图层 / 隐藏组内对象 —— 本函数**不判** visible/hidden
-  //     · **不含**复合路径的组件: 旧实现对每个组件读 3 个属性后 continue 丢弃,
+  //     · **不含**复合路径的组件：旧实现对每个组件读 3 个属性后 continue 丢弃,
   //       实测这类占 2819/3374, 正是那 476ms 的大头; 现在根本不进去
   //     · **不含**符号定义源内对象 —— 不下钻 SymbolItem, 与旧 doc.pathItems 口径一致
   //   ⚠ 两处深度上限 64 与项目其余递归同款, 防损坏文档无限嵌套。
@@ -4810,7 +4824,7 @@ function pfJunkEach(doc, cb, inv) {
     for (var j = 0; j < limL; j++) {
       var ly = lyrs[j];
       // v11.90: 对照层不参与清理判定 —— 栅格图元本身既不是游离点也不是未上色对象,
-      //   但仍然显式跳过: 万一将来判定口径变化(比如把"无填充"扩展到栅格), 这里不会失控。
+      //   但仍然显式跳过：万一将来判定口径变化(比如把"无填充"扩展到栅格), 这里不会失控。
       if (pfIsAuxLayer(ly)) continue;
       try { junkWalkItems(ly.pageItems, 0); } catch (eL) {}
       try { var subs = ly.layers; if (subs && subs.length) junkWalkLayers(subs, depth + 1); } catch (eS) {}
@@ -4845,11 +4859,11 @@ function pfJunkEach(doc, cb, inv) {
     try { parTn = par ? par.typename : ""; } catch (ek5) { parTn = ""; }
     return parTn === "TextFrame";
   }
-  // v11.20(真机反馈: "我有些图片是在剪切蒙版里面, 你把我的剪切蒙版也清理了"):
+  // v11.20(真机反馈："我有些图片是在剪切蒙版里面, 你把我的剪切蒙版也清理了"):
   //   剪切蒙版的**蒙版路径**本身就是一条"无填充 + 无描边"的路径 —— 按未上色口径必删,
   //   一删蒙版就散了, 里面的图整个露出来。这里挡两道, 互为兜底:
-  //     ① 对象自己就是剪切路径: pathItem / compoundPathItem 的 clipping === true;
-  //     ② 对象在**剪切组**里: 沿 parent 链往上找, 只要某一层组的成员中有 clippping 对象,
+  //     ① 对象自己就是剪切路径：pathItem / compoundPathItem 的 clipping === true;
+  //     ② 对象在**剪切组**里：沿 parent 链往上找, 只要某一层组的成员中有 clippping 对象,
   //        整组都算蒙版内容 —— 里面的矢量图形一个都不能动(位图不在 pathItems 里, 本就不参与)。
   //   ⚠ 只影响"清理"这一张卡; 其他卡的统计口径不变(它们只是读, 不删)。
   function skipClip(it) {
@@ -4894,7 +4908,7 @@ function pfJunkEach(doc, cb, inv) {
     return hit;
   }
 
-  // ---- 路径类: 游离点 + 未上色 ----
+  // ---- 路径类：游离点 + 未上色 ----
   if (paths.length) {
     n = paths.length;
     for (i = 0; i < n; i++) {
@@ -4907,7 +4921,7 @@ function pfJunkEach(doc, cb, inv) {
       try { parPTn = parP ? parP.typename : ""; } catch (eP9b) { parPTn = ""; }
       if (parPTn === "CompoundPathItem") continue;
       try { gd = (p.guides === true); } catch (e3) {}
-      if (gd) continue;                       // 辅助线: 不算游离点、也不碰
+      if (gd) continue;                       // 辅助线：不算游离点、也不碰
       try { np = p.pathPoints.length; } catch (e4) { np = -1; }
       if (np === 1) {
         if (!skipClip(p)) cb("stray", p);          // v11.20: 剪切组里的单点也不动
@@ -4918,7 +4932,7 @@ function pfJunkEach(doc, cb, inv) {
       if (!fl && !st && !skipUnpaint(p) && !skipClip(p)) cb("unpainted", p);
     }
   }
-  // ---- 复合路径: 只判"未上色"(整体) ----
+  // ---- 复合路径：只判"未上色"(整体) ----
   if (cps.length) {
     n = cps.length;
     for (i = 0; i < n; i++) {
@@ -4941,7 +4955,7 @@ function pfJunkEach(doc, cb, inv) {
   }
 }
 
-// 只读统计: 三类各多少个(其中隐藏/锁定各几个) + 空文本里"纯空格"的条数
+// 只读统计：三类各多少个(其中隐藏/锁定各几个) + 空文本里"纯空格"的条数
 //   inv (v12.60): 主遍历顺带采集的候选清单 —— 给了就省掉这趟全树(见 pfJunkEach 的说明)
 function pfCleanupScan(doc, col, inv) {
   var out = {
@@ -4959,7 +4973,7 @@ function pfCleanupScan(doc, col, inv) {
     try { bi = pfBlockInfo(it); } catch (e) {}
     if (bi && bi.hidden) o.hidden++;
     else if (bi && bi.locked) o.locked++;
-    // "纯空格"单列: 原本有字符但全是空白(对照组: 完全空的点文本长度 0)
+    // "纯空格"单列：原本有字符但全是空白(对照组：完全空的点文本长度 0)
     if (kind === "emptyText") {
       var len = 0;
       try { len = String(it.contents || "").length; } catch (e2) {}
@@ -4985,7 +4999,7 @@ function pfCleanup(doStray, doUnpaint, doText) {
       return pfReturn(res);
     }
     // v11.18: "清理整个文档的…包含隐藏和锁定的也删"。
-    //   ② 锁定对象: remove() 会抛 ⇒ 先临时解锁(只解离它最近的那个锁定节点), 删成功就不管,
+    //   ② 锁定对象：remove() 会抛 ⇒ 先临时解锁(只解离它最近的那个锁定节点), 删成功就不管,
     //      删失败则**成对复原**锁定状态 —— 遵循"临时改用户状态必须同调用内复原"的铁律,
     //      不允许出现"没删掉还把人家解锁了"的残留副作用。
     var refs = [], locks = [], failed = 0, unlocked = 0;
@@ -5001,9 +5015,9 @@ function pfCleanup(doStray, doUnpaint, doText) {
     });
     // v11.19(审查 2 处修复):
     //   ① 锁节点 **不是对象本身** 时(= 祖先组/图层被临时解锁), 删成功后也必须把锁还回去。
-    //      否则: 删掉了组里一个游离点, 却把用户锁着的整个组解锁了 —— 同样的残留副作用,
+    //      否则：删掉了组里一个游离点, 却把用户锁着的整个组解锁了 —— 同样的残留副作用,
     //      只不过方向反过来(旧版只处理"没删成"那一半)。
-    //   ② remove() 抛异常不等于失败: 若该对象已被**祖先**连带删除(引用失效, 读 typename 抛错),
+    //   ② remove() 抛异常不等于失败：若该对象已被**祖先**连带删除(引用失效, 读 typename 抛错),
     //      它其实已经达成目的 ⇒ 不该计进 failed, 否则回执会吓人地写"N 处删除失败"。
     function relock(node) { try { node.locked = true; } catch (eRL) {} }
     for (var r = refs.length - 1; r >= 0; r--) {
@@ -5018,12 +5032,12 @@ function pfCleanup(doStray, doUnpaint, doText) {
       } catch (eR) {
         var alive = true;
         try { var _tn19 = it.typename; } catch (eD) { alive = false; }
-        if (!alive) {                                   // ② 已被祖先带走: 不算失败
+        if (!alive) {                                   // ② 已被祖先带走：不算失败
           if (didUnlock && lk && lk !== it) relock(lk);
           continue;
         }
         failed++;
-        if (didUnlock && lk) relock(lk);                // 真失败: 同样还原锁定
+        if (didUnlock && lk) relock(lk);                // 真失败：同样还原锁定
       }
     }
     res.ok = true;
@@ -5032,11 +5046,11 @@ function pfCleanup(doStray, doUnpaint, doText) {
     res.skipped = 0;
     res.unlocked = unlocked;
     res.message = (refs.length > 0 ? "已清理 " + (refs.length - failed) + " 个对象" : "未发现可清理的对象") +
-      (unlocked > 0 ? "（其中 " + unlocked + " 个原为锁定，已临时解锁）" : "") +
+      (unlocked > 0 ? "(其中 " + unlocked + " 个原为锁定，已临时解锁)" : "") +
       (failed > 0 ? "，" + failed + " 处删除失败(已还原其锁定状态)" : "") + "。";
   } catch (err) {
     res.ok = false;
-    res.error = "清理失败: " + String(err);
+    res.error = "清理失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -5050,9 +5064,9 @@ function pfDeleteHidden() {
     var refs = [];   // 待删除对象引用
     var failed = 0;
 
-    // 收集范围: 只收**可见图层内**的隐藏对象。
+    // 收集范围：只收**可见图层内**的隐藏对象。
     // ⚠ v10.53(审查 A1): seenSym = 已下钻过的**符号定义源**容器(按对象去重)。
-    //   根因: 多个可见实例引用同一符号时 sdH.item 返回同一份定义源 —— 原实现每个实例
+    //   根因：多个可见实例引用同一符号时 sdH.item 返回同一份定义源 —— 原实现每个实例
     //   各下钻一遍 ⇒ 定义源内的隐藏对象 O 被 refs.push(O) 多次。删除循环里第二次
     //   refs[r].remove() 抛异常 ⇒ failed++ ⇒ 报出"，N 处删除失败(可能被锁定，需先解锁再试)"。
     //   ⚠ 依赖 `===` 对"同一文档内同一符号定义源"的恒等性; 万一某版 AI 上不成立, 行为
@@ -5073,7 +5087,7 @@ function pfDeleteHidden() {
         try { tn = it.typename; } catch (eT) { continue; }
         var hid = false;
         try { hid = (it.hidden === true); } catch (eH) {}
-        if (hid) { refs.push(it); continue; }   // 隐藏组/隐藏对象: 整体收,不下钻
+        if (hid) { refs.push(it); continue; }   // 隐藏组/隐藏对象：整体收,不下钻
         if (tn === "GroupItem") {
           try { collectItems(it.pageItems, depth + 1); } catch (eG) {}
         } else if (tn === "CompoundPathItem") {
@@ -5104,9 +5118,9 @@ function pfDeleteHidden() {
       for (var i = 0; i < lyrs.length; i++) {
         var ly = lyrs[i], vis = true;
         try { vis = (ly.visible !== false); } catch (eV) {}
-        if (!vis) continue;   // 隐藏图层: 整支跳过(层内对象不删)
+        if (!vis) continue;   // 隐藏图层：整支跳过(层内对象不删)
         // v11.90: 对照层整支跳过 —— 与主扫描同口径。隐藏态本来就走上面那条 continue,
-        //   这里兜的是"可见的对照层"这一支: 栅格图元自身不 hidden, 本来也收不到, 但显式
+        //   这里兜的是"可见的对照层"这一支：栅格图元自身不 hidden, 本来也收不到, 但显式
         //   跳过可以保证将来判定口径变化时不会把对照图当成"隐藏对象"删掉。
         if (pfIsAuxLayer(ly)) continue;
         try { collectItems(ly.pageItems, 0); } catch (eCi) {}
@@ -5127,10 +5141,10 @@ function pfDeleteHidden() {
     res.failed = failed;
     res.message = (refs.length > 0 ? "已删除隐藏对象 " + (refs.length - failed) + " 个" : "未发现可删除的隐藏对象") +
       (failed > 0 ? "，" + failed + " 处删除失败(可能被锁定，需先解锁再试)" : "") +
-      "。隐藏图层（含层内对象）已保留。";
+      "。隐藏图层(含层内对象)已保留。";
   } catch (err) {
     res.ok = false;
-    res.error = "删除隐藏对象失败: " + String(err);
+    res.error = "删除隐藏对象失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -5161,7 +5175,7 @@ function pfPpiOf(item) {
 }
 
 // 链接图文件的像素宽高 —— 读文件头, 支持 PSD/PSB/PNG/JPEG/TIFF（v11.50）
-//   为什么需要: 见 pfPpiReal 里的真机实测说明。PlacedItem 的 matrix 拿不到真实 ppi。
+//   为什么需要：见 pfPpiReal 里的真机实测说明。PlacedItem 的 matrix 拿不到真实 ppi。
 //   ⚠ 只读前 4KB, 不做全文件扫描; 结果按**路径**缓存(同一文件置入多份只读一次)。
 //   v12.57(性能): 由数组线性扫描改成 **路径为键的哈希** — 拼版稿里同一张链接图出现几十次,
 //     旧实现每次都要 O(n) 遍历(上限 800 条)。另加**轮内 stat 记忆**(PF_PX_ST): 同一路径
@@ -5226,12 +5240,12 @@ function pfJpegSizeSeek(fp) {
   if (!opened) return null;
   var out = null, pos = 2, guard = 0;
   try {
-    while (guard++ < 1024) {          // 段数上限: 防损坏文件里的死循环(JPEG 通常 <100 段)
+    while (guard++ < 1024) {          // 段数上限：防损坏文件里的死循环(JPEG 通常 <100 段)
       try { f.seek(pos, 0); } catch (e3) { out = null; break; }
       var bh = null;
       try { bh = f.read(4); } catch (e4) { bh = null; }
       if (!bh || bh.length < 4) { out = null; break; }
-      if (bh.charCodeAt(0) !== 0xFF) { pos++; continue; }   // 填充字节: 逐字节找标记
+      if (bh.charCodeAt(0) !== 0xFF) { pos++; continue; }   // 填充字节：逐字节找标记
       var mk = bh.charCodeAt(1);
       if (mk >= 0xC0 && mk <= 0xC3) {                       // SOF0/1/2
         try { f.seek(pos + 5, 0); } catch (e5) { out = null; break; }
@@ -5241,7 +5255,7 @@ function pfJpegSizeSeek(fp) {
         out = { w: pfU16be(so, 2), h: pfU16be(so, 0) };
         break;
       }
-      // 无长度字段的标记: SOI(D8) / EOI(D9) / RSTn(D0~D7) / TEM(01) —— 只前进 2 字节
+      // 无长度字段的标记：SOI(D8) / EOI(D9) / RSTn(D0~D7) / TEM(01) —— 只前进 2 字节
       if (mk === 0xD8 || mk === 0xD9 || mk === 0x01 || (mk >= 0xD0 && mk <= 0xD7)) { pos += 2; continue; }
       if (mk === 0xDA) { out = null; break; }               // SOS 之后是压缩数据, SOF 不会再来
       var segLen = pfU16be(bh, 2);
@@ -5275,7 +5289,7 @@ function pfPxSizeRaw(fp) {
   if (head.charCodeAt(0) === 0x89 && head.substr(1, 3) === "PNG") {
     return { w: pfU32be(head, 16), h: pfU32be(head, 20) };
   }
-  // JPEG: FF D8 开头, 扫 SOF0/1/2 —— SOF 段内: 高@+5, 宽@+7
+  // JPEG: FF D8 开头, 扫 SOF0/1/2 —— SOF 段内：高@+5, 宽@+7
   if (head.charCodeAt(0) === 0xFF && head.charCodeAt(1) === 0xD8) {
     var ji = 2;
     while (ji + 9 < head.length) {
@@ -5332,9 +5346,9 @@ function pfPxSizeRaw(fp) {
 //     同一张 3071px 的 PSD 放在 737pt 宽的位置, PlacedItem.matrix 是**单位阵**(1,0,0,-1)
 //     ⇒ 72/1 = 72ppi; 而真实值 = 3071 × 72 / 737 = **300.00ppi**。同一张图缩到 379.9pt 时
 //     matrix 给 139.67ppi, 真实值 581.97ppi —— 偏差恒定在"原生 dpi / 72"这一档。
-//     原因: PlacedItem 的 matrix 表示"相对**原生放置尺寸**的缩放", 链接文件的 dpi 已被
+//     原因：PlacedItem 的 matrix 表示"相对**原生放置尺寸**的缩放", 链接文件的 dpi 已被
 //     AI 吃进原生尺寸里, matrix 里再没有它。
-//   ⚠ 旋转: width/height 是包围盒, 转过角度的对象会让两条边算出的 ppi 明显不一致 ——
+//   ⚠ 旋转：width/height 是包围盒, 转过角度的对象会让两条边算出的 ppi 明显不一致 ——
 //     差值超 15% 就判定"疑似旋转/剪裁"，退回 matrix 算法, 宁可不改也不制造新误报。
 function pfPpiReal(item) {
   var tn = "";
@@ -5356,7 +5370,7 @@ function pfPpiReal(item) {
 }
 
 // 分辨率是否偏低 —— 检查端(resoCheck)与定位端(卡⑤)共用这一份判据（v11.46 起）
-//   ⚠ 别在任一侧再写裸比较: v11.45 之前就是两边各写一份, 一改就不同源。
+//   ⚠ 别在任一侧再写裸比较：v11.45 之前就是两边各写一份, 一改就不同源。
 function pfResoLow(ppi) {
   if (!(ppi >= 0)) return false;              // NaN / -1(矩阵读不到) 一律不算偏低
   return (ppi < RESO_MIN * (1 - RESO_TOL_PCT));
@@ -5364,7 +5378,7 @@ function pfResoLow(ppi) {
 
 // ============================================================
 // 定位用「扫描缓存」(v11.81 / 选 A: 通用缓存)
-//   问题: 卡⑤⑥⑦⑨ 的「查找位置」每次都要把整棵树重走一遍 —— ⑥⑦ 走
+//   问题：卡⑤⑥⑦⑨ 的「查找位置」每次都要把整棵树重走一遍 —— ⑥⑦ 走
 //     pfLocGather(doc.layers)、⑨ 走 pfJunkEach，两条都是全树递归，
 //     3000 对象 × 12~15 次属性读 ⇒ 真机 1~4 秒。
 //   ⚠ 三个必须守住的点（改这段前先读完）:
@@ -5409,7 +5423,7 @@ var PF_LOC_POOL_MAX = 400;
 function pfLocPush(arr, it) {
   if (!arr || !it) return;
   var n = arr.length;
-  if (n > 0 && arr[n - 1] === it) return;      // 最常见: 填充、描边连着各命中一次
+  if (n > 0 && arr[n - 1] === it) return;      // 最常见：填充、描边连着各命中一次
   if (n >= PF_LOC_POOL_MAX) {
     try { if (PF_LOC_SCAN) PF_LOC_SCAN.overflow = true; } catch (eOvf) {}
     return;
@@ -5440,7 +5454,7 @@ function pfLocC3Name(fn, it) {
 }
 
 // 父容器(组 / 图层)可选中状态缓存 —— 同一容器下的对象不再逐个重爬父链（v11.47）
-//   原话: "选中速度还能再快点么？还是没 AI 自带的选择所有文本快"。
+//   原话："选中速度还能再快点么？还是没 AI 自带的选择所有文本快"。
 //   ⚠ 必须每轮 pfLocate 开头 `PF_LOC_CACHE.length = 0` —— 否则用户中途解锁/显示后
 //     再点定位, 会拿到上一轮的旧结论。
 //   ⚠ 深度上限沿用 PF_MAX_DEPTH, 超限按"可选中"处理(与旧实现 break 后 return true 一致)。
@@ -5466,7 +5480,7 @@ function pfLocParentOk(p, d) {
   return ok;
 }
 
-// 可选中判定: 自身 + 整条父链(组 / 图层)都未隐藏、未锁定、图层可见
+// 可选中判定：自身 + 整条父链(组 / 图层)都未隐藏、未锁定、图层可见
 function pfLocOk(it) {
   try { if (it.hidden === true) return false; } catch (e0) { return false; }
   try { if (it.locked === true) return false; } catch (e1) {}
@@ -5479,7 +5493,7 @@ function pfLocOk(it) {
   return pfLocParentOk(p, 1);
 }
 
-// 不可选的原因: "隐藏" 或 "锁定"(只用于回报文案)
+// 不可选的原因："隐藏" 或 "锁定"(只用于回报文案)
 function pfLocWhy(it) {
   var hd = false;
   try { hd = (it.hidden === true); } catch (e0) {}
@@ -5499,7 +5513,7 @@ function pfLocWhy(it) {
 }
 
 // 矢量链接(PDF/AI/EPS/SVG)没有有效分辨率 —— 与检查端 isVec 同一份判据（v11.45）
-//   为什么必须共用: 检查端在 resoCheck 之前专门跳过这些扩展名, 理由写在那边 ——
+//   为什么必须共用：检查端在 resoCheck 之前专门跳过这些扩展名, 理由写在那边 ——
 //   "identity 矩阵会被算成 72ppi 而误报低于 300ppi"(v3.6 修的 bug)。
 //   ⚠ 扩展名读不到(空串)时返回 false = 照查, 与检查端"宁多查不漏查"同方向。
 function pfLocIsVec(it) {
@@ -5512,11 +5526,11 @@ function pfLocIsVec(it) {
 }
 
 // 从**文档级集合**直接取对象 —— 不遍历整棵树（v11.44）
-//   为什么: 卡③④⑤ 各自只要一种类型的对象, 走 pfLocGather 却要把文档里每个对象的
+//   为什么：卡③④⑤ 各自只要一种类型的对象, 走 pfLocGather 却要把文档里每个对象的
 //   typename 读一遍(实测稿 3000+ 路径对象), 跨桥几千次只为挑出几十个。
-//   ⚠ ⑥⑦ 不走这里: 它们要 pathItems(3000+), 集合按下标索引会退化成 O(n²)
+//   ⚠ ⑥⑦ 不走这里：它们要 pathItems(3000+), 集合按下标索引会退化成 O(n²)
 //     —— v11.33 实测 476ms vs 树递归 7.9ms。
-//   ⚠ out 里按**引用**去重: 卡⑤ 的 rasterItems 与 placedItems 可能命中同一个对象,
+//   ⚠ out 里按**引用**去重：卡⑤ 的 rasterItems 与 placedItems 可能命中同一个对象,
 //     重复对象塞进 doc.selection 会报错。
 function pfLocTake(doc, collName, out, keep) {
   var coll = null;
@@ -5564,7 +5578,7 @@ function pfLocLayerName(it) {
 }
 
 // 树递归收集命中 match(it, tn) 的对象 —— 含组内; 不下钻符号定义源
-//   (与 pfJunkEach 的口径一致: 符号定义源里的对象不是文档里实际渲染的那一份)
+//   (与 pfJunkEach 的口径一致：符号定义源里的对象不是文档里实际渲染的那一份)
 function pfLocGather(items, depth, out, match) {
   if (depth > PF_MAX_DEPTH) return;
   var lim = 0;
@@ -5579,7 +5593,7 @@ function pfLocGather(items, depth, out, match) {
     try { if (match(it, tn)) out.push(it); } catch (e2) {}
     var kids = null;
     // v11.43: **Layer 分支** —— 这是 v11.41 定位功能"永远没找到对象"的根因。
-    //   ⚠ 别再改成"入口传 doc.pageItems"来绕过: doc.pageItems 只给顶层项,
+    //   ⚠ 别再改成"入口传 doc.pageItems"来绕过：doc.pageItems 只给顶层项,
     //     组里和复合路径里的照样收不到, 而且拿不到锁定/隐藏图层里的对象(那些也要计数提示)。
     if (tn === "Layer") {
       try { kids = it.pageItems; } catch (eL) { kids = null; }
@@ -5592,7 +5606,7 @@ function pfLocGather(items, depth, out, match) {
     }
     else if (tn === "GroupItem") { try { kids = it.pageItems; } catch (e3) { kids = null; } }
     // ⚠ v11.54: **不再下钻 CompoundPathItem 的组件**。
-    //   后果两条: ① 提示"已选中 N 个"虚高; ② **组件不是可选中对象**, 塞进 selection
+    //   后果两条：① 提示"已选中 N 个"虚高; ② **组件不是可选中对象**, 塞进 selection
     //   与 v11.48 塞隐藏文本帧同类(原生层崩, try/catch 接不住)。
     //   v11.49 的"复合路径判色下钻"已由 match 里的 src = it.pathItems[0] 承担,
     //   不靠递归。⚠ 卡⑦ 的判据同批改成读 pathItems[0](否则这对它就成了漏选)。
@@ -5616,7 +5630,7 @@ function pfLocGather(items, depth, out, match) {
   }
 }
 
-// 卡⑥ 定位专用: 该颜色是否属于卡里报告的任何一类油墨问题（v11.52 / v11.53 加 sub）
+// 卡⑥ 定位专用：该颜色是否属于卡里报告的任何一类油墨问题（v11.52 / v11.53 加 sub）
 //   ⚠ 为什么不能只判"超标": 卡⑥ **报了四块** ——
 //       ① 油墨总量 >300(红)    ② 油墨总量 220~300 偏重(黄)
 //       ③ 色版 <5% 极浅(黄)    ④ 描边 <0.1mm(黄)
@@ -5638,7 +5652,7 @@ function pfLocInkAny(c, sub) {
 }
 
 // 卡⑤⑥⑦ 的命中判据 —— **单一份真源**。
-//   回落路径(pfLocGather)与缓存路径(隐藏池补判)共用它: 缓存里那批"检查端判过的"
+//   回落路径(pfLocGather)与缓存路径(隐藏池补判)共用它：缓存里那批"检查端判过的"
 //   对象直接取用, 但"检查端没判过的隐藏对象"必须在这里按同一套标准补判 ——
 //   各抄一份必然走偏(⑥⑦ 的定位判据与检查端不同源, 历史上已经出过三次事故)。
 function pfLocMatchFor(n, sub) {
@@ -5664,7 +5678,7 @@ function pfLocMatchFor(n, sub) {
       if (tn === "TextFrame") {
         // 块④ 描边<0.1mm 检查端**只统计图形** ⇒ 文字侧永不参与该块
         if (inkSub === "thin") return false;
-        // 文字侧: 取整帧默认字符属性(与卡⑥正文侧口径一致)
+        // 文字侧：取整帧默认字符属性(与卡⑥正文侧口径一致)
         var ca = null;
         try { ca = it.textRange.characterAttributes; } catch (e) { return false; }
         // v11.45: 只判填充色 —— 检查端文本侧只 inkBucket(ca.fillColor), 从不判
@@ -5682,7 +5696,7 @@ function pfLocMatchFor(n, sub) {
       if (tn === "CompoundPathItem") {
         try { src = it.pathItems[0] || it; } catch (eCP) { src = it; }
       }
-      // 描边过细(与主扫描同一条判据: 实测宽 < THIN - 0.005mm)
+      // 描边过细(与主扫描同一条判据：实测宽 < THIN - 0.005mm)
       var stk = false;
       try { stk = (src.stroked === true); } catch (e3) {}
       // v11.53: 只有"并集"与"块④"才看描边; 块①②③ 是纯油墨判据
@@ -5864,7 +5878,7 @@ function pfLocCollect(doc, n, out, sub) {
     // v12.32: sub="ovs" —— 只选溢出的那批。判据必须与卡③ 同源(pfOversetInfo),
     //   否则面板写着「溢出文本框 1 个」、按钮却把 73 个框全选中, 与卡⑥⑦ 块内按钮的
     //   "只选这一块"口径对不上(卡⑦ 那种"卡说分两类、按钮选全部"就是反例)。
-    //   ⚠ ③ 不进扫描缓存(见「扫描缓存」一节), 这里是实扫: 每个框都要读 contents + lines,
+    //   ⚠ ③ 不进扫描缓存(见「扫描缓存」一节), 这里是实扫：每个框都要读 contents + lines,
     //     百帧量级约几十毫秒, 与点一下的体感相当; 别为提速把它挪进缓存 ——
     //     缓存是检查轮的快照, 用户改完文字再点定位会选到过期结果。
     if (sub === "ovs") {
@@ -5875,7 +5889,7 @@ function pfLocCollect(doc, n, out, sub) {
       return;
     }
     // v12.37: 「小于 N pt 的文本」行尾那颗按钮 —— 只选小字号文本框。
-    //   ⚠ 判据必须与检查端 tiny 段同源: 取 textRange.characterAttributes.size(<TINY_PT)。
+    //   ⚠ 判据必须与检查端 tiny 段同源：取 textRange.characterAttributes.size(<TINY_PT)。
     //     混合字号帧读 size 会抛异常 ⇒ 与检查端一样"跳过不误报", 不把整帧当小字号。
     //   ⚠ 与 ovs 同理实扫(百帧量级, 只读一个属性), 不进扫描缓存 —— 缓存是检查轮快照,
     //     用户改完字号再点会选到过期结果。
@@ -5890,7 +5904,7 @@ function pfLocCollect(doc, n, out, sub) {
     // v12.37: 「缺失字体 N 个」行尾那颗按钮 —— 只选用了缺失字体的文本框。
     //   ⚠ 判据 = pfIsFontMissing(与缺失检测同一个出口, 含"占位条目/切分痕迹"两条判据),
     //     所以不会出现"卡上 2 个、按钮选 40 个"。
-    //   ⚠ 字体表先 ensure 一次: 面板上还能看到这一行, 说明检查轮门控(__pfProbeOn /
+    //   ⚠ 字体表先 ensure 一次：面板上还能看到这一行, 说明检查轮门控(__pfProbeOn /
     //     __pfSysFontsReady)是通的、表已建; ensure 只在 app.textFonts.length 变了才重建。
     //     表若真读不到, pfIsFontMissing 会对任何名字都返回 true ⇒ 这里再兜一道门控。
     if (sub === "miss") {
@@ -5916,7 +5930,7 @@ function pfLocCollect(doc, n, out, sub) {
     return;
   }
   if (n === 5) {
-    // 两个集合并集: rasterItems(位图) 与 placedItems(放置图)。
+    // 两个集合并集：rasterItems(位图) 与 placedItems(放置图)。
     //   ⚠ 二者可能命中同一个对象, pfLocTake 内部按引用去重。
     pfLocTake(doc, "rasterItems", out, function (it) {
       return pfResoLow(pfPpiReal(it));
@@ -5933,19 +5947,19 @@ function pfLocCollect(doc, n, out, sub) {
 }
 
 // 卡③ 极速路径(v11.47) —— **已回退**(v11.48): 真机一点就崩, AI 直接强制关闭。
-//   原因: 把 textFrames 集合**一次性塞给 selection** 的整批赋值, 把**隐藏/锁定**的
+//   原因：把 textFrames 集合**一次性塞给 selection** 的整批赋值, 把**隐藏/锁定**的
 //   文本帧也塞了进去 —— AI 自带菜单"选择所有文本对象"内部会过滤不可选对象, 我们直接塞
 //   集合没有这层保护; 这种崩溃发生在原生层, ExtendScript 的 try/catch 接不住,
 //   对账 selection.length 也来不及。慢的问题由 PF_LOC_CACHE 父容器缓存继续扛
 //   (每帧的父链状态只读一次, 收益主要在组内嵌套多的文档), 不再碰 selection。
 
 // 定位入口 —— 卡号见 pfLocCollect
-//   提示条最多回报几个图层名: 多了会把 notice 撑成两行, 5 个够用户定位到方向。
+//   提示条最多回报几个图层名：多了会把 notice 撑成两行, 5 个够用户定位到方向。
 //   ⚠ 必须是具名常量, 不能写成 length < 5 字面量 —— bt43 的 P3-1 用
 //     /length < 5(?![0-9])/ 守"jsx 不再硬编码样本上限 5", 字面量会被它误伤。
 var PF_LOC_LAYER_CAP = 5;
 // v11.53: 第 2 参 sub = 卡⑥ 块内按钮的类型(over/heavy/light/thin)。
-//   白名单在 panel 端 onLocate 已校验一次, 这里再兜一次: 拼进 evalScript 的
+//   白名单在 panel 端 onLocate 已校验一次, 这里再兜一次：拼进 evalScript 的
 //   参数只可能落在这四个值或空串上。
 function pfLocSubOk(sub) {
   // v12.32: 加 "ovs" = 卡③「只看溢出的文本框」(与卡⑥ 的 over 区分开)
@@ -6003,13 +6017,13 @@ function pfLocate(n, sub) {
     res.ok = true;
   } catch (err) {
     res.ok = false;
-    res.error = "定位失败: " + String(err);
+    res.error = "定位失败：" + String(err);
   }
   return pfReturn(res);
 }
 
 // ============================================================
-// v11.90: 卡⑩「对照」—— 处理前栅格对照层(实现)
+// v11.90: 「对照」卡 —— 处理前栅格对照层(实现)
 //   流程(2026-11-19 定): 复制当前画板上的可见对象 → 栅格化 300ppi
 //     → 新建图层 → 置最顶层 → 透明底 → 位置不变 → 原稿不动 → 透明度可调。
 //   全部函数只被「建立/重建」与「开始检查」两处调用, 不参与其它卡的任何判定。
@@ -6020,7 +6034,7 @@ function pfLocate(n, sub) {
 // ============================================================
 // v11.105: 对照差分 —— 把「当前版面」和「对照层那张图」各导出一份 PNG,
 //   像素比对放在**面板侧**(Chromium 的 canvas)做, 不在这里做。
-//   为什么不在这里做: ExtendScript 没有像素 API(RasterItem 读不到像素),
+//   为什么不在这里做：ExtendScript 没有像素 API(RasterItem 读不到像素),
 //   而 PNG 是 zlib 压缩的, ES3 里解压既慢又得手写 inflate。
 //   面板那边 <img> + <canvas> 原生解码, 逐像素比对是毫秒级 —— 分工反而最省事。
 function pfDiffExportOne(doc, path, scalePct) {
@@ -6032,7 +6046,7 @@ function pfDiffExportOne(doc, path, scalePct) {
   //   两条边的灰度过渡完全不同 ⇒ 每一个轮廓都会亮成"变化"。这是"没改也圈"的头号原因。
   opt.antiAliasing = true;
   opt.transparency = false;      // 都压白底 —— 一边透明一边白底会整版"变色"
-  opt.artBoardClipping = true;   // 都按画板裁: 取景天然一致, 不依赖内容包围盒
+  opt.artBoardClipping = true;   // 都按画板裁：取景天然一致, 不依赖内容包围盒
   opt.horizontalScale = scalePct;
   opt.verticalScale = scalePct;
   doc.exportFile(f, ExportType.PNG24, opt);
@@ -6077,7 +6091,7 @@ function pfDiffExport(scalePct) {
     if (app.documents.length === 0) { res.error = "当前没有打开的文档，请先打开一个 AI 文件。"; return pfReturn(res); }
     doc = app.activeDocument;
     snapLy = pfSnapFind(doc);
-    if (!snapLy) { res.error = "还没有「处理前对照」图层 —— 请先在卡⑩ 点「建立处理前对照」。"; return pfReturn(res); }
+    if (!snapLy) { res.error = "还没有「对照-处理前(请勿编辑)」图层 —— 请先在「对照」卡点「建立处理前对照」。"; return pfReturn(res); }
 
     try {
       var its = snapLy.pageItems, n = its.length;
@@ -6087,13 +6101,29 @@ function pfDiffExport(scalePct) {
         if (tn === "RasterItem") { ras = it; break; }
       }
     } catch (e3) {}
-    if (!ras) { res.error = "对照图层里没有栅格图（可能被手动删掉了）—— 请点「重建处理前对照」。"; return pfReturn(res); }
+    if (!ras) { res.error = "对照图层里没有栅格图(可能被手动删掉了) —— 请点「对照」卡里的「重建处理前对照」。"; return pfReturn(res); }
 
     var abIdx = 0;
     try { abIdx = doc.artboards.getActiveArtboardIndex(); } catch (e4) { abIdx = 0; }
     var ab = null;
     try { ab = doc.artboards[abIdx].artboardRect; } catch (e5) { ab = null; }
-    if (!ab || !(ab[2] > ab[0]) || !(ab[1] > ab[3])) { res.error = "当前画板范围异常（宽或高为 0），无法比对。"; return pfReturn(res); }
+    if (!ab || !(ab[2] > ab[0]) || !(ab[1] > ab[3])) { res.error = "当前画板范围异常(宽或高为 0)，无法比对。"; return pfReturn(res); }
+
+    // 画板一致性校验(放在改任何图层可见性/透明度之前, 拦截时零副作用):
+    //   对照层只栅格了建立时的那块画板, 切到别的画板比对会把 B 导成空白/错位区域, 整版误圈。
+    var abMark = null;
+    try { abMark = /ab=([-0-9.,]+)$/.exec(String(snapLy.note || "")); } catch (eN0) { abMark = null; }
+    var saParts = (abMark && abMark[1]) ? abMark[1].split(",") : [];
+    if (saParts.length !== 4) {
+      res.error = "这张对照层没有画板标记(旧版所建)。请先点「重建处理前对照」，再点「比对变化」。";
+      return pfReturn(res);
+    }
+    for (var ai = 0; ai < 4; ai++) {
+      if (!(Math.abs(Number(saParts[ai]) - Number(ab[ai])) <= 0.5)) {
+        res.error = "当前画板与建立对照时的画板不是同一块，直接比对会整张错位。请切回建对照时的画板再点「比对变化」，或在当前画板「重建处理前对照」。";
+        return pfReturn(res);
+      }
+    }
 
     // v11.106: 传 0(或非正) ⇒ 自动对齐对照图 ppi; 传正数则按调用方的值(留个手动口子)
     var sc = Number(scalePct);
@@ -6118,7 +6148,7 @@ function pfDiffExport(scalePct) {
     var pB = tmp.fsName + "/pf_diff_ref.png";
 
     // A: 当前版面 —— 藏掉对照层, **还要藏掉上一次画的红框层**。
-    //   ⚠ 这个坑很隐蔽: 差异层在上一次是可见的, 只藏对照层的话, A 图里会带着一堆红框、
+    //   ⚠ 这个坑很隐蔽：差异层在上一次是可见的, 只藏对照层的话, A 图里会带着一堆红框、
     //     B 图里没有 ⇒ 每跑一次, 上一次的红框就被当成"变化"再圈一遍, 越滚越多。
     try { snapLy.visible = false; } catch (e9) {}
     try {
@@ -6143,12 +6173,12 @@ function pfDiffExport(scalePct) {
   } catch (err) {
     restore();
     res.ok = false;
-    res.error = "导出对照图失败: " + String(err);
+    res.error = "导出对照图失败：" + String(err);
   }
   return pfReturn(res);
 }
 
-// 第 2 步: 面板算完差异, 把红框交回来画。
+// 第 2 步：面板算完差异, 把红框交回来画。
 //   listStr 形如 "left,top,width,height;left,top,width,height"(文档坐标 pt)。
 //   每次重画都会**先删掉旧的差异层** —— 可反复点, 不留残影。
 function pfDiffFindLayer(doc) {
@@ -6200,11 +6230,11 @@ function pfDiffDraw(listStr) {
     res.ok = true;
     res.count = made;
     res.message = made > 0
-      ? "已圈出 " + made + " 处变化（图层「" + PF_DIFF_LAYER + "」）。"
+      ? "已圈出 " + made + " 处变化(图层「" + PF_DIFF_LAYER + "」)。"
     : "没有发现变化。";
   } catch (err) {
     res.ok = false;
-    res.error = "画红框失败: " + String(err);
+    res.error = "画红框失败：" + String(err);
   }
   return pfReturn(res);
 }
@@ -6216,7 +6246,7 @@ function pfSnapFind(doc) {
     try { n = lyrs.length; } catch (e0) { return null; }
     for (var i = 0; i < n; i++) {
       var ly = lyrs[i];
-      if (pfIsAuxLayer(ly)) return ly;
+      if (pfIsSnapLayer(ly)) return ly;
       var hit = null;
       try { hit = find(ly.layers, d + 1); } catch (e1) { hit = null; }
       if (hit) return hit;
@@ -6226,7 +6256,7 @@ function pfSnapFind(doc) {
   try { return find(doc.layers, 0); } catch (e2) { return null; }
 }
 
-// 只读扫描: 卡片据此显示「未建 / 已建 + 透明度 + 尺寸」。
+// 只读扫描：卡片据此显示「未建 / 已建 + 透明度 + 尺寸」。
 //   刻意只读**第一张**栅格图元的 opacity —— 正常情况下层里就一张; 多于一张说明用户手动
 //   动过, 卡片只报第一张的数, 不猜。
 function pfSnapScan(doc) {
@@ -6348,7 +6378,9 @@ function pfSnapBoundsMatch(img, area, tol) {
 
 // 建立/重建对照层。
 //   opacityPct: 5~95, 越界夹紧, NaN 回落默认 50。
-//   已存在的旧层**先删再建**(重建语义): 旧层若删不掉就直接报错返回, 绝不"建第二张叠上去"。
+//   v13.02: 改成"先建新层 → 核验通过 → 再删旧层并改名" —— 原先是先删旧层再建, 后面任一步
+//     失败旧基准图就已经没了(报错却写"原稿未改动")。现在中途失败旧层原样保留; 只有旧层删不掉
+//     时才报错并清掉新层(旧层仍在, 绝不出现两张对照层)。
 function pfSnapBuild(opacityPct) {
   var res = { ok: false };
   var doc = null, ly = null, temp = null, originalLayer = null, rebuilt = 0;
@@ -6359,7 +6391,7 @@ function pfSnapBuild(opacityPct) {
     }
     doc = app.activeDocument;
 
-    // 透明度: 先判 NaN(Number("abc") 是 NaN, 而 NaN 的任何比较都是 false, 夹紧不会生效)
+    // 透明度：先判 NaN(Number("abc") 是 NaN, 而 NaN 的任何比较都是 false, 夹紧不会生效)
     var op = Number(opacityPct);
     if (isNaN(op)) op = PF_SNAP_OP_DEF;
     if (op < PF_SNAP_OP_MIN) op = PF_SNAP_OP_MIN;
@@ -6373,7 +6405,7 @@ function pfSnapBuild(opacityPct) {
     var pad = PF_SNAP_PAD_MM * MMPT;
     var area = [ab[0] - pad, ab[1] + pad, ab[2] + pad, ab[3] - pad];
     if (!(area[2] > area[0]) || !(area[1] > area[3])) {
-      throw new Error("当前画板范围异常（宽或高为 0），未建立对照层。");
+      throw new Error("当前画板范围异常(宽或高为 0)，未建立对照层。");
     }
 
     var src = pfSnapCollect(doc, area);
@@ -6381,18 +6413,13 @@ function pfSnapBuild(opacityPct) {
       throw new Error("当前画板没有可见内容，未建立对照层。");
     }
 
-    // 旧层: 先删。删不掉就停(见函数头说明)。
+    // 旧层先记着, 不急着删(见函数头 v13.02 说明): 新层建好、核验通过之后才动它。
     var old = pfSnapFind(doc);
-    if (old) {
-      try { if (old.locked) old.locked = false; } catch (eOL) {}
-      try { old.remove(); rebuilt = 1; } catch (eOR) {
-        throw new Error("旧对照层删除失败（可能被其他对象锁定或正在使用），请在图层面板里手动删除后重试。");
-      }
-    }
 
     originalLayer = doc.activeLayer;
     ly = doc.layers.add();
-    ly.name = PF_SNAP_NAME;
+    // 先用临时名：中途失败不会留下一个"叫对照层"的半成品; 最后一步才改名成 PF_SNAP_NAME。
+    ly.name = PF_SNAP_TMP_NAME;
     ly.locked = false;
     ly.visible = true;
     ly.zOrder(ZOrderMethod.BRINGTOFRONT);
@@ -6404,7 +6431,7 @@ function pfSnapBuild(opacityPct) {
     // 顺序收集, 倒着复制后先复制的在底 —— 前后关系与画面一致(不改视觉顺序是"原稿不动"的一部分)。
     for (var i = src.length - 1; i >= 0; i--) pfSnapDup(src[i], temp);
     if (temp.pageItems.length === 0) {
-      throw new Error("对照层临时源复制为空，已停止（原稿未改动）。");
+      throw new Error("对照层临时源复制为空，已停止(原稿与旧对照层均未改动)。");
     }
 
     var opt = new RasterizeOptions();
@@ -6436,18 +6463,33 @@ function pfSnapBuild(opacityPct) {
     }
     img.move(ly, ElementPlacement.PLACEATEND);
     img.name = PF_SNAP_RT_NAME;
-    img.note = PF_SNAP_TAG;
+    img.note = PF_SNAP_TAG;   // 保持 item.note 纯 tag 不动(「自动制版」跨面板靠它识别); 画板坐标改记到图层 note 上
+    try { ly.note = "pf-snap-ab:" + ab[0] + "," + ab[1] + "," + ab[2] + "," + ab[3]; } catch (eLN) {}
     img.opacity = op;
 
-    // 位置核验: clipBounds 本身就是画板坐标基准, 不该被二次缩放/位移。
+    // 位置核验：clipBounds 本身就是画板坐标基准, 不该被二次缩放/位移。
     if (!pfSnapBoundsMatch(img, area, 0.5)) {
-      throw new Error("栅格结果与当前画板范围不一致，未通过位置核验（原稿未改动）。");
+      throw new Error("栅格结果与当前画板范围不一致，未通过位置核验(原稿与旧对照层均未改动)。");
     }
 
-    // 置顶 + 锁定 + 不打印。顺序在最后: 锁定后再 move/add 会抛。
-    ly.zOrder(ZOrderMethod.BRINGTOFRONT);
-    ly.printable = false;
-    ly.locked = true;
+    // v13.02: 新基准图已就绪并通过核验 —— 现在才删旧层(删不掉就抛, 由 catch 清掉新层, 旧层原样保留)。
+    if (old) {
+      var oldLock = false;
+      try { oldLock = (old.locked === true); } catch (eOL0) {}
+      try { if (oldLock) old.locked = false; } catch (eOL) {}
+      try { old.remove(); rebuilt = 1; } catch (eOR) {
+        try { if (oldLock) old.locked = true; } catch (eOL2) {}
+        throw new Error("旧对照层删除失败(可能被其他对象锁定或正在使用)，请在图层面板里手动删除后重试。");
+      }
+    }
+
+    // 定名 + 置顶 + 锁定 + 不打印。顺序在最后：锁定后再 move/add 会抛。
+    //   三步都包 try: 旧层已删, 这里再抛出去 catch 会把新层也清掉 ⇒ 两头落空;
+    //   新层和图都已在, 属性设置失败不该把整次重建判死。
+    ly.name = PF_SNAP_NAME;
+    try { ly.zOrder(ZOrderMethod.BRINGTOFRONT); } catch (eZ2) {}
+    try { ly.printable = false; } catch (eP2) {}
+    try { ly.locked = true; } catch (eL2) {}
 
     res.ok = true;
     res.opacity = op;

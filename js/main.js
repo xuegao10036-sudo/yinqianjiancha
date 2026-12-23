@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261222-01";
+  var JS_BUILD = "20261223-01";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "13.01";
+  var JSX_BUILD = "13.02";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -33,7 +33,7 @@
     try {
       var el = document.getElementById("error");
       if (el) {
-        el.textContent = "JS运行错误：" + msg + " (行 " + line + ")";
+        el.textContent = "面板脚本出错：" + msg + "(行 " + line + ")";
         el.classList.remove("hidden");
       }
     } catch (e) {}
@@ -630,11 +630,18 @@
     // v12.38: tiny 这一行可能按 mm 填 —— 草稿/落盘/发给 jsx 一律换回 pt
     if (k === "tiny" && !isNaN(v) && isFinite(v) && v > 0) v = tinyPt(v);
     if (!TH_DRAFT) TH_DRAFT = {};
+    var valid = (!isNaN(v) && isFinite(v) && v > 0);
+    // v13.02: 值没变就不算编辑 —— 不置 TH_DIRTY、不重写草稿。
+    //   原实现无条件 TH_DIRTY = true: 失焦(onblur 恒调本函数)/联动重入都会把"没改过"记成"改过",
+    //   异步回来的默认值也不再补全。失焦时的 mm 四舍五入漂移另见 drawTh 的 onblur。
+    var curV = thDraftV(k);
+    if (valid && typeof curV === "number" && Math.abs(curV - v) < 1e-9) { fillDraftInputs(); return; }
+    if (!valid && TH_DRAFT[k] === null) { fillDraftInputs(); return; }
     TH_DIRTY = true;   // v11.6: 用户动过草稿 —— 之后异步回来的默认值不再重绘草稿
     // v11.39: 非法/清空写 **null 哨兵**, 不再 delete。
     //   delete 会让 thDraftV 回落到 thEffV ⇒ TH_PREF(上次保存的值), 表现为"清空后旧值复活"。
     //   null 的语义明确: 这一项没值了 ⇒ 回出厂默认(见 thDraftV / thDraftCommit)。
-    if (!isNaN(v) && isFinite(v) && v > 0) TH_DRAFT[k] = v; else TH_DRAFT[k] = null;
+    if (valid) TH_DRAFT[k] = v; else TH_DRAFT[k] = null;
     // v10.46: inkWarn 的纠正**不再写回用户正在编辑的那一项**。
     var ov = thDraftV("inkOk"), wv = thDraftV("inkWarn");
     // v10.60: 纠正下限与 jsx pfThApply 完全对齐 —— 下限取**默认 inkWarn**
@@ -762,6 +769,7 @@
       // v10.43(P1-b): 撤草稿同撤快照; 回滚用的 SET_SNAP.ovp 现在是干净的进场原值
       SET_SNAP = null;
       SET_OVP = null;
+      setTipShow("", false);
       mask.classList.add("hidden");
     }
 
@@ -881,7 +889,16 @@
           //   当前聚焦的输入框(v10.46 P1-2, 为了不打断输入), 但 v10.46 的注释假设的
           //   "失焦时会重填"这条路径**根本不存在**(没人监听 blur) ⇒ 焦点框的值永远不刷新,
           //   联动纠正的结果看不清; 清空后也不会显示回落到的默认值。这里把这条路补上。
-          inp.onblur = function () { onThChange(k, inp); fillDraftInputs(); };
+          // v13.02: 失焦先比"输入框现值"与"草稿值的显示串" —— 相同就不当编辑过。
+          //   原实现无条件 onThChange: tiny 按 mm 显示时是四舍五入后的两位小数(6pt 显示为 "2.12"),
+          //   聚焦又离开就会被写回 6.008pt(纯漂移), 还会把 TH_DIRTY 置真。
+          inp.onblur = function () {
+            var curV = thDraftV(k);
+            var shown = (curV === undefined) ? "" : String((k === "tiny") ? tinyDisp(curV) : curV);
+            if (String(inp.value) === shown) { fillDraftInputs(); return; }
+            onThChange(k, inp);
+            fillDraftInputs();
+          };
         })(TH_FIELDS[j].k);
       }
       // v12.38: 单位切换 —— 只换"这把尺子", 不动数值本身:
@@ -908,6 +925,7 @@
       // v10.43(P1-b): 每次进场先把叠印草稿清空(上一次弹层可能改过没确认)
       SET_OVP = null;
       SET_SNAP = { ck: CARD_CK.slice(), order: CARD_ORDER.slice(), ovp: readOvpMode() };
+      setTipShow("", false);
       mask.classList.remove("hidden");
       thDraftInit();                    // 以"当前生效值"起稿
       drawRows(); drawTh(); fillDraftInputs();
@@ -939,17 +957,12 @@
       drawRows(); drawTh(); fillDraftInputs();
       // v10.37: 重置只改草稿 ⇒ 提示改为"尚未保存"
       // v11.6: 默认值没拿到时 thDraftInit 会回落当前生效值(等于没重置) —— 明说, 不假装成功
-      showNotice(TH_DEF ? "已恢复默认(尚未保存)，点「确认」保存。"
-                      : "未能读取默认阈值，请重新打开面板后再试一次。");
+      setTipShow(TH_DEF ? "已恢复默认，点「确认」保存" : "未读到默认值，请重开面板", !TH_DEF);
     });
-    // v10.37: 关闭 / 点遮罩 / Esc 一律**回滚**(closeSet(false)) —— 与「确认」明确区分
+    // 关闭 / 点遮罩一律**回滚**(closeSet(false)) —— 与「确认」明确区分(弹层只用鼠标点击关闭)
     var clo = $("setClose");
     if (clo) clo.addEventListener("click", function () { closeSet(false); });
     mask.addEventListener("click", function (e) { if (e.target === mask) closeSet(false); });
-    // v10.2: 重置不再弹确认框 ⇒ 去掉原先"ESC 先让位给确认框"那层判断(设置弹层里不会再压别的弹层)
-    document.addEventListener("keydown", function (e) {
-      if (e.keyCode === 27 && !mask.classList.contains("hidden")) closeSet(false);
-    });
   }
 
   // ---------- 主流程 ----------
@@ -1036,8 +1049,7 @@
       try {
         if (!data || !data.ok) {
           showError((data && data.error) ? data.error
-          : ("脚本执行失败。请确认扩展目录中的 jsx/preflight.jsx 存在。返回：" +
-               String(raw).substring(0, 120)));
+          : "检查脚本没有正常返回。请点右上角的刷新按钮重试；若仍不行，请确认扩展目录中的 jsx/preflight.jsx 存在。");
           return;
         }
         try {
@@ -1401,7 +1413,7 @@
       // tabindex+role: 键盘也能 Tab 到、回车展开(与鼠标同一条 data-pf-ms 通路)。
       // 明细**不用 querySelector 去取** —— 老测试(bt136)的假 DOM 节点只实现了
       //   getAttribute/setAttribute; 用最近兄弟 + 属性判状态即可。
-      ftrMain = '<span class="fbuild foot-ms" data-pf-ms="1" tabindex="0" role="button" ' +
+      ftrMain = '<span class="fbuild foot-ms" data-pf-ms="1" ' +
         'data-pf-open="0" title="点击展开路径与各段耗时">' +
         '<span class="fname">' + esc(d.docName) + "</span>" +
         // v12.23(原话: "这个箭头方向不对, 默认和展开都不对"): 图标换成与卡内展开箭头
@@ -1523,12 +1535,13 @@
     }
     // v11.87: 卡⑨ 描边宽输入 —— 改完立即落盘(只写 localStorage, 不重扫、不重绘:
     //   一重扫整页刷新, 输入框会失焦, 边改边看数字的用户体验直接崩)。
-    //   非法值(空 / 0 / 负数 / 超上限)不落盘, 但也不回填 —— 让用户自己改完。
+    //   非法值(空 / 0 / 负数 / 非数字)不落盘, v13.02 起回填当前生效值 —— 不能把 0/abc 留在框里
+    //   (否则框里显示 0、点按钮时确认框却是旧值, 两边对不上); 超上限(>10)夹到 10 并回显。
     var twIn = $("inpTrapW");
     if (twIn) {
       twIn.onchange = function () {
         var v = parseFloat(twIn.value);
-        if (isNaN(v) || v <= 0) return;
+        if (isNaN(v) || v <= 0) { twIn.value = String(TRAP_W); return; }   // v13.02: 非法值回填生效值
         if (v > 10) { v = 10; twIn.value = "10"; }   // 与 jsx 侧钳位一致, 顺手纠正显示
         TRAP_W = v;
         try { localStorage.setItem(PF_KEYS.trapW, String(v)); } catch (eTWw) {}
@@ -1561,7 +1574,7 @@
     if (opIn) {
       opIn.onchange = function () {
         var v = parseInt(opIn.value, 10);
-        if (isNaN(v)) return;
+        if (isNaN(v)) { opIn.value = String(SNAP_OP); return; }   // v13.02: 非法值回填生效值
         if (v < 5) { v = 5; opIn.value = "5"; }
         if (v > 95) { v = 95; opIn.value = "95"; }
         SNAP_OP = v;
@@ -2420,7 +2433,7 @@
         cHtml += '<div class="action-row"><div class="chk-row">' +
           '<label class="chk" title="只有一个锚点、没有长度的路径"><input type="checkbox" id="clStray"> 游离点</label>' +
           '<label class="chk" title="既无填充也无描边的路径对象"><input type="checkbox" id="clUnpaint"> 未上色对象</label>' +
-          '<label class="chk" title="内容为空或纯空白的文本框(对应 AI 的 对象 > 路径 > 清理 > 空文本路径)"><input type="checkbox" id="clText"> 空文本</label>' +
+          '<label class="chk" title="内容为空或纯空白的文本框(对应 Illustrator 的 对象 > 路径 > 清理 > 空文本路径)"><input type="checkbox" id="clText"> 空文本</label>' +
           '</div><button class="btn-action" id="btnCleanup"' +
           ' title="清理整个文档，含隐藏与锁定的对象">一键清理</button></div>';
       }
@@ -2475,8 +2488,8 @@
       if (tTotal > 0) {
         if (tNeed > 0) {
           tLevel = tLeft > 0 ? "bad" : "ok";
-          // v12.9: 补量词 —— 全站徽标口径是「名词 + 数字 + 量词」(隐藏 12 个 / 缺失 1 张 /
-          //   未使用 4 个), 只有这里写成"待加 3"。
+          // v12.9 曾按「名词 + 数字 + 量词」理解; 实际全站徽标统一是「名词 + 数字」、不带量词
+          //   (隐藏 12 / 缺失 1 / 未使用 4 / 待加 3), 这里随大流。
           tChip = tLeft > 0 ? "待加 " + tLeft : "已加完";
           tHtml = '<ul class="sw-tbl">' +
             '<li class="sw-h"><span class="sw-nm"></span><b>需加</b><b>已加</b><b>待加</b></li>' +
@@ -2702,7 +2715,7 @@
   function actFailMsg(data, raw) {
     return (data && data.error)
       ? data.error
-    : ("操作失败。返回：" + String(raw).substring(0, 120));
+    : "操作没有正常完成。请点右上角的刷新按钮后重试；若反复出现，请重新打开面板。";
   }
 
   function execAction(jsxFns, successMsg) {
@@ -2847,6 +2860,13 @@
     s = s.replace(/不可撤销|无法恢复|无法撤销|会被删掉/g, '<span class="hl-bad">$&</span>');
     return s;
   }
+  // 设置弹层标题栏内提示(弹层 z-index:1000 会盖住底部 .notice, 故弹层内提示直接放在标题行右侧)
+  function setTipShow(msg, isErr) {
+    var el = $("setTip");
+    if (!el) return;
+    el.textContent = msg || "";
+    el.className = "set-tip" + (isErr ? " err" : "");
+  }
   function customConfirm(msg, onOk, title) {
     var mask = $("modalMask"), msgEl = $("modalMsg");
     var titleEl = $("modalTitle");
@@ -2856,20 +2876,19 @@
     if (!mask || !msgEl || !okBtn || !cancelBtn) { showError("确认框初始化失败，操作已取消。"); return; }
     if (titleEl) titleEl.textContent = title || "提示";
     msgEl.innerHTML = dlgMark(msg);
+    // 快捷键全删: 不再监听 Enter/Esc, 也不自动聚焦按钮(焦点留在原按钮上, 鼠标点「确定/取消」才动作)。
+    //   同时根除"Tab 绕出弹窗后按 Enter 误确认"的漏洞; closed 仍防双击「确定」重复执行 onOk。
+    var closed = false;
     mask.classList.remove("hidden");
     function done(ok) {
+      if (closed) return;
+      closed = true;
       mask.classList.add("hidden");
       okBtn.onclick = null; cancelBtn.onclick = null;
-      document.removeEventListener("keydown", onKey, true);
       if (ok && onOk) onOk();
-    }
-    function onKey(e) {
-      if (e.key === "Enter") done(true);
-      else if (e.key === "Escape") done(false);
     }
     okBtn.onclick = function () { done(true); };
     cancelBtn.onclick = function () { done(false); };
-    document.addEventListener("keydown", onKey, true);
   }
 
   // v10.35: 动作执行前的文档指纹校验 —— 六个破坏性入口(转曲/嵌入/清叠印/
@@ -2955,7 +2974,7 @@
            (nHid > 0 ? "(其中 " + nHid + " 张为隐藏对象)" : "") + "。")
       : "文档中没有链接图，执行不会有任何改动。";
       customConfirm(scope +
-        "\nPSD / TIF / PDF / AI 均跟随你在 Illustrator 里上次「嵌入」的导入选项。" +
+        "\nPSD / TIF / PDF / .ai 均跟随你在 Illustrator 里上次「嵌入」的导入选项。" +
         "\n此操作不可撤销，确定继续？", function () {
         // v10.35: 同上 —— 嵌入列表是按"点嵌入时的文档"取的, 确认期间切了文档必须拦。
         docGuard(function () {
@@ -3047,7 +3066,7 @@
   }
 
   // ---------- v10.15: 一键删除全部隐藏对象(zhiban 同源移植) ----------
-  //   只删对象, 隐藏图层(含子图层)本身保留; 范围=可见图层内的隐藏组/Ctrl+3 隐藏对象。
+  //   只删对象, 隐藏图层(含子图层)本身保留; 范围=可见图层内的隐藏组/单独隐藏的对象。
   //   锁定的隐藏对象删不动, jsx 如实报数, 由用户解锁后重试 —— 不擅自改锁定状态。
   function onDelHidden() {
     // v11.94(审查): 补一句符号定义的说明 —— pfDeleteHidden 会下钻**可见符号实例的定义源**
@@ -3135,7 +3154,7 @@
       // 图层名只在"有对象没选上"时才有意义 —— 告诉用户去哪个图层手动找
       var lys = data.layers || [];
       if (skip > 0 && lys.length > 0) {
-        msg += " (图层「" + lys.join("」「") + "」)";
+        msg += "(图层「" + lys.join("」「") + "」)";
       }
       showNotice(msg);
     });
@@ -3278,6 +3297,9 @@
   } catch (eSen) {}
   function diffParams() { return DIFF_PRESETS[DIFF_SEN] || DIFF_PRESETS[1]; }
   var diffBusy = false;
+  var diffTimer = null;   // v13.02: 超时兜底计时器
+  var diffSeq = 0;        // v13.02: 比对轮次号(超时后旧轮次的迟到回调作废)
+  var DIFF_TIMEOUT_MS = 60000;
 
   function diffReadB64(path) {
     try {
@@ -3535,37 +3557,57 @@
 
   // 主入口: 「比对变化」按钮
   function onDiffCompare() {
+    if (actionBusy) { showNotice("上一个操作还在执行，请稍候再试。"); return; }
     if (diffBusy) { showNotice("正在比对，请稍候。"); return; }
     if (!window.cep || !window.cep.fs) {
       showError("当前环境读不到本地文件(cep.fs 不可用)，无法比对。");
       return;
     }
     diffBusy = true;
+    var mySeq = ++diffSeq;
+    // v13.02: 超时兜底 + 轮次号 —— 原实现 diffBusy 只在回调里置回: pfDiffExport/pfDiffDraw 任一
+    //   回调不回来(桥断/引擎卡住), 「比对变化」就永久提示"正在比对"(只能刷新面板脱困)。
+    //   照 onLocate 的写法给 60 秒兜底; 超时后用户可重试, 旧轮次的迟到回调直接作废。
+    if (diffTimer) clearTimeout(diffTimer);
+    diffTimer = setTimeout(function () {
+      diffTimer = null;
+      if (mySeq !== diffSeq) return;
+      diffBusy = false;
+      showError("比对耗时较长(超过 60 秒)，已恢复按钮。请确认 Illustrator 状态后重试。");
+    }, DIFF_TIMEOUT_MS);
+    function diffFin() {
+      if (diffTimer) { clearTimeout(diffTimer); diffTimer = null; }
+      diffBusy = false;
+    }
     showNotice("正在导出对照图…");
     execJsx("pfDiffExport(" + DIFF_SCALE + ");", function (data) {
+      if (mySeq !== diffSeq) return;
       if (!data || !data.ok) {
-        diffBusy = false;
+        diffFin();
         showError((data && data.error) || "导出对照图失败。");
         return;
       }
       var a = diffReadB64(data.a), b = diffReadB64(data.b);
       if (!a || !b) {
-        diffBusy = false;
+        diffFin();
         showError("读取导出的 PNG 失败。路径：" + data.a);
         return;
       }
       diffLoadImg(a, function (ia) {
-        if (!ia) { diffBusy = false; showError("第一张图解码失败。"); return; }
+        if (mySeq !== diffSeq) return;
+        if (!ia) { diffFin(); showError("当前版面图解码失败。"); return; }
         diffLoadImg(b, function (ib) {
-          if (!ib) { diffBusy = false; showError("第二张图解码失败。"); return; }
+          if (mySeq !== diffSeq) return;
+          if (!ib) { diffFin(); showError("对照图解码失败。"); return; }
           var out = null;
           try { out = diffBoxes(ia, ib, data.rect, data.scale); }
-          catch (e1) { diffBusy = false; showError("比对出错：" + e1.message); return; }
-          if (!out) { diffBusy = false; showError("比对结果为空。"); return; }
+          catch (e1) { diffFin(); showError("比对出错：" + e1.message); return; }
+          if (!out) { diffFin(); showError("比对结果为空。"); return; }
           // ⚠ 即使一处都没变也要调 pfDiffDraw("") —— 它的职责是"先删旧层再画",
           //   不调的话上一次的红框会留在画布上, 看起来像"这次又变了"。
           execJsx('pfDiffDraw("' + (out.list || "") + '");', function (r2) {
-            diffBusy = false;
+            if (mySeq !== diffSeq) return;
+            diffFin();
             if (!r2 || !r2.ok) { showError((r2 && r2.error) || "画红框失败。"); return; }
             showNotice(r2.message || "完成。");
           });
@@ -3600,7 +3642,6 @@
     open = !open;
     box.setAttribute("data-pf-open", open ? "1" : "0");
     box.setAttribute("title", open ? "点击收起" : "点击展开路径与各段耗时");
-    if (det && det.getAttribute && det.getAttribute("class")) { /* 真 DOM: 走下一行的样式 */ }
     if (det) {
       if (open) det.removeAttribute("hidden");
       else det.setAttribute("hidden", "hidden");
@@ -3608,15 +3649,6 @@
       if (det.classList && det.classList.toggle) det.classList.toggle("on", open);
     }
   }
-
-  document.addEventListener("keydown", function (e) {
-    // v12.4: 耗时行是 role=button, 键盘回车/空格要与点击等价。
-    //   ⚠ 这里**不调 e.preventDefault()** —— bt10.34 守着全文件 preventDefault 恰好 2 处。
-    if (e.key !== "Enter" && e.key !== " ") return;
-    var t = e.target;
-    var box = (t && t.closest) ? t.closest("[data-pf-ms]") : null;
-    if (box) toggleMsDetail(box);
-  });
 
   document.addEventListener("click", function (e) {
     var t = e.target;
@@ -3677,6 +3709,22 @@
     //       事件对象恒为真 ⇒ 手动点"开始检查"也会保留旧提示(不再是"清残留"语义)
     initSettings(); // v10.0: 设置弹层(卡片开关, v10.13 起八卡)按真实卡序生成
     $("btnRun").addEventListener("click", function () { run(); });
+    // 顶栏版本号: 点击打开 GitHub 仓库(CEP 里走系统默认浏览器, 普通浏览器退回新标签页)。
+    //   ⚠ HTML 里的 <span class="ver">vX.YY</span> 保持原样(回归按它认版本号), 行为在这里挂。
+    var verEl = document.querySelector ? document.querySelector(".ver") : null;
+    if (verEl) {
+      verEl.title = "下载 / 更新：\n1、点击绿色按钮「Code」\n2、点「Download ZIP」\n3、先退出 Illustrator，解压后双击「windows一键安装.bat」\n4、重启 Illustrator 生效\n(macOS 解压后运行 mac-install.command)";
+      verEl.addEventListener("click", function () {
+        var repoUrl = "https://github.com/xuegao10036-sudo/yinqianjiancha";
+        try {
+          if (window.cep && window.cep.util && typeof window.cep.util.openURLInDefaultBrowser === "function") {
+            window.cep.util.openURLInDefaultBrowser(repoUrl);
+            return;
+          }
+        } catch (eOpen) {}
+        try { window.open(repoUrl, "_blank"); } catch (eOpen2) {}
+      });
+    }
     // v12.91: 刷新面板(设置齿轮左边那颗) —— 口径同「一键刀线」的刷新: 带时间戳重载 index.html,
     //   读取磁盘上最新的脚本与样式。忙碌中不让点(重载会把正在跑的扫描/动作回调一起丢掉)。
     //   ⚠ 加 _r 参数之前先把上一次的 _r 清掉, 免得多刷几次 URL 越拖越长。

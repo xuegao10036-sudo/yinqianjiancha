@@ -5,11 +5,11 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
   <meta http-equiv="Pragma" content="no-cache"/>
   <title>印前检查-雪糕</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261222a"/>
+  <link rel="stylesheet" href="./css/style.css?v=20261223c"/>
 </head>
 <body>
   <header class="topbar">
-    <div class="title"><span class="tname">印前检查-雪糕</span><span class="ver">v13.01</span></div>
+    <div class="title"><span class="tname">印前检查-雪糕</span><span class="ver">v13.02</span></div>
     <!-- v10.0: 设置齿轮(卡片开关收进弹层, 不再常驻一行) -->
     <span class="top-actions">
       <!-- v12.91: 刷新按钮(齿轮左边, 与齿轮同款 40×40 图标键) —— 重新加载面板读取磁盘最新文件, 同「一键刀线」的刷新 -->
@@ -25,8 +25,8 @@
   </header>
 
   <div id="loading" class="loading hidden">正在检查…</div>
-  <div id="notice" class="notice hidden"></div>
-  <div id="error" class="error hidden"></div>
+  <div id="notice" class="notice hidden" aria-live="polite"></div>
+  <div id="error" class="error hidden" role="alert"></div>
   
   <div id="results" class="results"></div>
 
@@ -34,7 +34,7 @@
 
   <!-- 自定义确认框(黑色主题,替代原生 confirm) -->
   <div id="modalMask" class="modal-mask hidden">
-    <div class="modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-title" id="modalTitle">提示</div>
       <div class="modal-msg" id="modalMsg"></div>
       <div class="modal-btns">
@@ -46,8 +46,8 @@
 
   <!-- v10.0: 设置弹层 —— 卡片开关(勾选行由 main.js 按真实卡序生成, 避免卡片名两处维护) -->
   <div id="setMask" class="modal-mask hidden">
-    <div class="modal set-modal">
-      <div class="modal-title">设置</div>
+    <div class="modal set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+      <div class="modal-title" id="setTitle">设置<span class="set-tip" id="setTip" aria-live="polite"></span></div>
       <!-- v10.1: 卡片开关 + 拖动排序(勾选行与阈值行均由 main.js 生成) -->
       <!-- v12.41: 标题下那行 set-sub 说明已删 ——
            下面三段(开关 / 顺序 / 叠印版本)本身就是小标题, 那行只是在标题下重复一遍。 -->
@@ -60,12 +60,12 @@
       <div class="modal-btns">
         <button class="modal-btn modal-reset" id="setReset" title="立即把卡片开关、卡片顺序、判定阈值全部恢复为默认值(不含叠印版本，那一项要自己切)">重置默认</button>
         <span class="set-gap"></span>
-        <button class="modal-btn modal-cancel" id="setClose">关闭</button>
+        <button class="modal-btn modal-cancel" id="setClose" title="放弃本次未确认的修改并关闭">关闭</button>
         <button class="modal-btn modal-ok" id="setOk">确认</button>
       </div>
     </div>
   </div>
 
-  <script src="./js/main.js?v=20261222a"></script>
+  <script src="./js/main.js?v=20261223c"></script>
 </body>
 </html>
