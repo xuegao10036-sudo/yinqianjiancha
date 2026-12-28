@@ -27,7 +27,7 @@ body {
 /* v10.3: 按钮 / 输入框补字体族继承。
    <button> 与 <input> 在浏览器里**默认不继承 font-family** —— 只写 font-size 的按钮会落到
    UA 默认的 Arial, 而面板其余文字是微软雅黑(实测 computed: .btn/.btn-action/.modal-btn/.th-in 均为 Arial)。 */
-button, input { font-family: inherit; }
+button, input, select { font-family: inherit; }
 
 /* 深色滚动条 */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -288,12 +288,92 @@ label.chk input[type="checkbox"] {
   line-height: 1.7;
   margin-bottom: 15px;
   white-space: pre-line;
-  word-break: break-all;
+  /* v13.32: 不再按字母硬断词，英文缺失字体名/文件名优先按词换行，实在超长才断 */
+  word-break: normal;
+  overflow-wrap: break-word;
+  /* v13.29: 正文按行渲染成 flex 列；块间换行文本被 flex 忽略，不产生额外空行 */
+  display: flex;
+  flex-direction: column;
 }
+.modal-msg .dlg-p { min-width: 0; }
+.modal-msg .dlg-gap { height: 1.7em; }
+.modal-msg .dlg-li { display: flex; align-items: flex-start; min-width: 0; }
+.modal-msg .dlg-num { flex: none; white-space: pre; }
+.modal-msg .dlg-txt { flex: 1 1 auto; min-width: 0; }
 /* v12.45: 确认框正文的关键信息标黄(数量/会改文档 = 琥珀; 不可撤销 = 红); v13.01 起快捷键规则已删。
    颜色沿用卡⑥ 的语义色, 不与卡面另开一套。⚠ 只作用于 .modal-msg 内的 span, 不动正文色。 */
 .modal-msg .hl { color: #e8b93e; }
 .modal-msg .hl-bad { color: #f06a55; }
+/* v13.15: 转曲风险标签（缺字体 / 文本溢出）用亮黄加粗突出 */
+.modal-msg .hl-key { color: #ffe066; font-weight: 600; }
+/* v13.23: 标题栏与开关选项共用一个无分割线的圆角矩形底框
+   v13.24: 外框统一 #111114 底色, 展开时不再出现标题区黑底/选项区深灰的色差 */
+.modal-guard {
+  margin: 0 0 10px;
+  border: 1px solid #3a3a3a;
+  border-radius: 15px;
+  overflow: hidden;
+  background: #111114;
+}
+.modal-guard.hidden { display: none; }
+.modal-guard-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #eeeeee;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+.modal-guard-toggle:hover { color: #eeeeee; background: #1f1f21; }
+.modal-guard-lb { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; white-space: nowrap; }
+.modal-guard-lb svg { flex: none; }
+.modal-guard-tip { display: inline-flex; align-items: center; gap: 6px; color: #9c9c9c; font-size: 12px; white-space: nowrap; }
+.modal-guard-toggle[aria-expanded="true"] .modal-guard-chev { transform: rotate(180deg); }
+.modal-guard-chev { flex: none; }
+.modal-guard-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 0;
+  padding: 6px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+.modal-guard-body.hidden { display: none; }
+.modal-guard-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 6px;
+  color: #d6d6d6;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+  user-select: none;
+}
+.modal-guard-row:hover { background: #1f1f21; }
+/* v13.32: 保存 PDF 风险弹窗里「AI 原稿转曲前提醒」右侧灰色小注，标明只作用于一键转曲 */
+.modal-guard-sub { margin-left: auto; flex: none; color: #8c8c8c; font-size: 12px; line-height: 20px; }
+.modal-guard-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #1a73e8;
+  cursor: pointer;
+  flex: none;
+  margin: 0;
+}
 .modal-btns {
   display: flex;
   justify-content: flex-end;
@@ -327,6 +407,13 @@ label.chk input[type="checkbox"] {
 .modal-cancel:hover { background: #4a4a4a; }
 .modal-ok { background: #d33; color: #fff; }
 .modal-ok:hover { background: #e64444; }
+/* v13.32: 超窄面板下普通按钮仍保持原样(14px / 默认内距)，只有倒计时中的长文案按钮(.cd-btn)收窄到 12px 防折行 */
+@media (max-width: 360px) {
+  .modal:not(.set-modal) .modal-btn.cd-btn { padding: 10px 8px; font-size: 12px; }
+}
+/* v13.13: 倒计时确认框 —— 倒计时期间确认键禁用（取消始终可用） */
+.modal-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.modal-ok:disabled:hover { background: #d33; }
 /* v10.1: 设置弹层的「重置默认」—— 当初用更暗的中性灰 #2c2c2e + 灰字 #b8b8b8,
    刻意压低、"不去抢「确认」的红色"。 */
 .modal-reset { background: #3a3a3a; color: #eeeeee; }
@@ -351,7 +438,8 @@ label.chk input[type="checkbox"] {
      加 padding 会让标题(31)与正文(21)错开, 把好的那个改坏。 */
 .set-modal .modal-title { padding: 0 10px; display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; column-gap: 8px; }
 /* 弹层内提示位(z-index:1000 黑罩会盖住底部 .notice, 重置默认等提示改放标题右侧); 空文本时宽 0 不挤标题 */
-.set-tip { font-size: 12px; font-weight: 400; color: #e8b93e; }
+.notice.warn { border-color: #7a5b18; color: #e8b93e; }
+.set-tip { font-size: 14px; font-weight: 400; color: #e8b93e; }
 .set-tip.err { color: #f48771; }
 
 /* v10.0: 顶栏右侧动作区(设置齿轮 + 开始检查),与按钮同高对齐 */
@@ -370,11 +458,7 @@ label.chk input[type="checkbox"] {
   cursor: pointer;
 }
 .btn-gear:hover { background: #2c2c2e; color: #eeeeee; }
-/* v12.92(雪糕): 刷新键往右收 15px 贴紧齿轮 —— 两颗 40px 图标键里图标只占 16px(左右各 12px 空白),
-   8px 的 gap 下「刷新↔齿轮」视觉间距 37px, 比「齿轮↔开始检查」的 22px 松一截。
-   用 relative + left 整颗平移(含 hover 圆底), 不走 margin ⇒ 不占 flex 布局: 齿轮 / 开始检查位置不动,
-   也不碰间距白名单(负 margin 不在 0/2/6/8/10/15/20 内)。 */
-#btnRefresh { position: relative; left: 15px; }
+/* v13.03: 刷新键右侧新增保存键, 三颗图标键等距排开, 原先刷新键右移 15px 的补偿已撤掉。 */
 
 /* v10.0: 设置弹层 —— 卡片开关勾选行 */
 /* v10.1: 设置项变多(7 卡开关 + 7 阈值 + 排序), 限高后可滚 */
@@ -393,7 +477,7 @@ label.chk input[type="checkbox"] {
 .set-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
   padding: 6px 10px; border-radius: 6px;
-  color: #d6d6d6; font-size: 12px; /* v10.3: 13 -> 12px, 并入面板主档 */
+  color: #d6d6d6; font-size: 14px; /* v13.13: 设置区字号整体 12 -> 14px */
 }
 .set-row:hover { background: #1f1f21; }
 .set-ck { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; user-select: none; flex: 1 1 auto; min-width: 0; }
@@ -427,7 +511,7 @@ label.chk input[type="checkbox"] {
 .set-th { display: flex; flex-direction: column; gap: 2px; margin-bottom: 10px; }
 .th-row {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 6px 10px; color: #d6d6d6; font-size: 12px; /* v10.3: 13 -> 12px, 并入面板主档 */
+  padding: 6px 10px; color: #d6d6d6; font-size: 14px; /* v13.13: 设置区字号整体 12 -> 14px */
 }
 /* v12.40: 右对齐 —— label 是 flex:1, 名称右边缘贴到距输入框 8px 的位置,
    这样"名称 + 符号"读完就是一个短语("油墨总量 ≥"), 符号列也自然成一条竖线。
@@ -451,7 +535,7 @@ label.chk input[type="checkbox"] {
      只留 1px 描边, 框内直接透出弹层底色。 */
   background: transparent; color: #eeeeee;
   border: 1px solid #4a4a4a; border-radius: 6px; /* v10.3: 5 -> 6px 并入小圆角档 */
-  padding: 3px 6px; font-size: 12px; /* v11.28: 3px 不并入间距档 —— 输入框高度靠它撑到 26px */
+  padding: 3px 6px; font-size: 14px; /* v11.28: 3px 不并入间距档 —— 输入框高度靠它撑到 26px */
 }
 .th-in:focus { border-color: #888; outline: none; }
 /* v11.9(雪糕: "去掉 ▲▼ 这个吧，感觉没啥用") —— 自绘箭头整套撤掉; 原生 spinner 仍然藏住,
@@ -461,7 +545,7 @@ label.chk input[type="checkbox"] {
 /* v12.39: 26 -> 46px —— 这一列是"单位槽", 宽度必须与 tiny 行那个下拉(.th-sel)一致,
    否则那行的输入框会被顶得比别的行靠左 20px(雪糕要的"对齐"就是这条竖线)。
    空单位行照样占位(v10.1 的口径不变), 只是占位从 26 变 46。 */
-.th-unit { width: 46px; flex: none; color: #b6b6b6; font-size: 12px; }
+.th-unit { width: 46px; flex: none; color: #b6b6b6; font-size: 14px; }
 /* v12.38(雪糕): 「极小字号低于」的单位下拉(pt / mm)。
    ⚠ 宽度与 .th-unit 同为 46px —— 两行输入框才能左对齐。
    ⚠ 用原生下拉外观(不画自定义箭头): 一眼能看出"这是个能点的选择", 与输入框区分开。 */
@@ -470,7 +554,7 @@ label.chk input[type="checkbox"] {
   /* v12.43(雪糕): 只留描边, 与 .th-in 同款 —— 否则同一列里"框是空心、下拉是实心" */
   background: transparent; color: #eeeeee;
   border: 1px solid #4a4a4a; border-radius: 6px;
-  padding: 2px 2px; font-size: 12px; height: 26px;
+  padding: 2px 2px; font-size: 14px; height: 26px;
 }
 .th-sel:focus { border-color: #888; outline: none; }
 /* v12.83(反馈): 展开的选项列表由系统画**白底**, 而下拉本体是浅字(#eeeeee) ——
@@ -479,6 +563,179 @@ label.chk input[type="checkbox"] {
    选中行的高亮由系统画, 不受这条影响。
    ⚠ 别把 option 写成深底 —— 万一引擎不认 background-color, 浅字落白底又回到原样。 */
 .th-sel option { background-color: #ffffff; color: #1b1b1b; }
+
+/* v13.04: 设置弹层 —— 左列分区简介/切换 + 右列当前分区的具体设置。
+   v13.05: 左列只留分区名称、去掉小字简介，宽度收到 100px，行间距 6px。
+   默认面板 420 宽时弹层 410、内容宽 390：左列 100 + 间隔 8 + 右列 282；
+   面板窄于 400 时阈值行收一点左右内距，保证「名称 + 60 输入框 + 46 单位槽」不折行。
+   间距只用白名单档位。 */
+.set-modal.set-split {
+  width: 560px;
+  min-width: 0;
+  max-width: calc(100vw - 10px);
+  padding: 15px 10px 10px;
+  max-height: 78vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.set-wrap {
+  display: flex;
+  gap: 8px;
+  height: 390px;
+  max-height: calc(78vh - 104px);
+  min-height: 0;
+  margin-top: 2px;
+}
+.set-nav {
+  flex: none;
+  /* v13.10: 刷新键精简成「图标+刷新」后左列不再需要 86px —— 收到 62px（刚好放下 60px 的四字页签），
+     腾出的 24px 让给右侧设置区，窄面板下「图片分辨率 <」等阈值标签不再被挤成两行。 */
+  /* v13.13: 设置字号 12 -> 14px 后四字页签约 56px + 左右内距 12 = 68px，左列同步放宽到 68px */
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  padding: 0 2px 0 0;
+}
+.set-tab {
+  flex: none;
+  width: auto;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #b6b6b6;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.set-tab:hover { background: #1f1f21; color: #d6d6d6; }
+.set-tab.on { background: #2c2c2e; color: #eeeeee; } /* v13.30: 选中只铺底色，去掉外侧 1px 描边 */
+.set-tab-t { font-size: 14px; font-weight: 600; line-height: 20px; white-space: nowrap; }
+/* v13.06: 刷新按钮从顶栏移入设置左列底部，作为独立操作键与分区页签区分开 */
+.set-refresh {
+  margin-top: auto;
+  flex: none;
+  width: auto;
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 8px 6px;
+  border: none;
+  background: transparent;
+  color: #b6b6b6;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  cursor: pointer;
+}
+.set-refresh:hover { color: #eeeeee; }
+.set-refresh svg { flex: none; }
+.set-panes {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 2px 0 0;
+}
+.set-pane { min-width: 0; }
+.set-pane.hidden { display: none; }
+.set-pane-hd {
+  padding: 0 10px 6px;
+  color: #eeeeee;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.set-split .set-list,
+.set-split .set-th { margin-bottom: 0; }
+/* v13.11: 原设置弹层里的保存选项整块移到顶栏保存键的「保存 PDF」弹窗；下面这套 .set-sv-*
+   仍是同一份视觉，只是容器从 .set-split 换成 .save-modal，一行一项 + 预设独占一行。 */
+.save-modal { width: 330px; max-width: 86%; }
+.save-modal .set-save { margin-bottom: 15px; }
+.save-modal .set-sv-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.save-modal .set-sv-preset {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+.save-modal .set-sv-preset .sv-sel { width: 100%; }
+.set-sv-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 8px;
+}
+.set-sv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 6px;
+  color: #d6d6d6;
+  font-size: 14px;
+  cursor: pointer;
+  user-select: none;
+}
+.set-sv-row:hover { background: #1f1f21; }
+.set-sv-row input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #1a73e8;
+  cursor: pointer;
+  flex: none;
+}
+.set-sv-preset {
+  margin-top: 2px;
+  gap: 8px;
+  cursor: default;
+}
+.set-sv-preset:hover { background: transparent; }
+.set-sv-lb { flex: none; color: #b6b6b6; }
+.sv-sel {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 2px 6px;
+  border: 1px solid #4a4a4a;
+  border-radius: 6px;
+  background: transparent;
+  color: #eeeeee;
+  font-size: 14px;
+}
+.sv-sel:focus { border-color: #888; outline: none; }
+.sv-sel option { background-color: #ffffff; color: #1b1b1b; }
+/* v13.17: 保存弹窗加「保存位置」行 —— AI 同目录 / 桌面 */
+.set-sv-loc { cursor: default; }
+.set-sv-loc:hover { background: transparent; }
+/* v13.34: 命名后缀不再手填 —— 勾文字转曲自动用「转曲N」，不勾用「未转曲N」，底部实时预览生成文件名 */
+.set-sv-preview { padding: 6px 6px 0; font-size: 12px; line-height: 18px; color: #9c9c9c; word-break: normal; overflow-wrap: break-word; }
+.set-sv-preview b { color: #d6d6d6; font-weight: 400; }
+@media (max-width: 400px) {
+  .set-split .th-row { padding: 6px; gap: 6px; }
+}
+/* v13.10: 300px 左右超窄面板再把行内留白让出 16px（左右内距 6->2、列间距 6->2），
+   保证「图片分辨率 <」这类五字标签也留在输入框同一行，不折成两行。 */
+@media (max-width: 320px) {
+  .set-split .th-row { padding: 6px 2px; gap: 2px; }
+  /* v13.13: 14px 字号下超窄面板再收输入框/单位槽，保证「图片分辨率 <」单行不折行 */
+  .set-split .th-in { width: 52px; }
+  .set-split .th-unit { width: 30px; }
+}
 
 /* v11.87: 卡⑨ 专色描边的「描边宽」一行(zhiban v0.9.x 同款结构) ——
    左侧标签 + 输入框 + 单位 + 一句换算提示; 窄面板下允许折行(wrap)。
@@ -981,3 +1238,7 @@ ul.list li.kv2 .vl { flex: 0 0 auto; white-space: nowrap; }
 .sw-tbl .sw-h b { font-size: 12px; color: #9c9c9c; }
 /* v12.19: 等宽字体撤掉后, 数字列尽量走等宽数字(字体不带 tnum 特性时浏览器自动忽略) */
 .ik-cv, .ik-vl, .ik-n, .sw-tbl b, table.kv td { font-variant-numeric: tabular-nums; }
+
+/* v13.31: 设置弹层内控件(页签/勾选/按钮/输入框)点击或选中后不再显示浏览器默认白色焦点描边 */
+.set-modal :focus,
+.set-modal :focus-visible { outline: none; }

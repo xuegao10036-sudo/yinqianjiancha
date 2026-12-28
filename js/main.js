@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261223-01";
+  var JS_BUILD = "20261228-33";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "13.02";
+  var JSX_BUILD = "13.35";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -24,7 +24,11 @@
     chkShow: "pf_chkShow", chkUnlock: "pf_chkUnlock", chkOvpUnlock: "pf_chkOvpUnlock",
     chkRbUnlock: "pf_chkRbUnlock", chkClearWhite: "pf_chkClearWhite", chkAddK100: "pf_chkAddK100",
     diffEdge: "pf_diffEdge", diffSen: "pf_diffSen",
-    expand: "pf_expandCards", ovpMode: "pf_ovpMode"
+    expand: "pf_expandCards", ovpMode: "pf_ovpMode",
+    saveOutline: "pf_saveOutline", saveEmbed: "pf_saveEmbed", saveOpen: "pf_saveOpen",
+    saveConfirm: "pf_saveConfirm", savePreset: "pf_savePreset",
+    saveLoc: "pf_saveLoc", saveOpenMig: "pf_saveOpenMig", aiGuard: "pf_aiGuard",
+    guardFont: "pf_guardFont", guardOverset: "pf_guardOverset"
   };
   var PF_EXPAND_KEY = PF_KEYS.expand;
 
@@ -120,7 +124,7 @@
   var jsxReady = false;
   // v10.36(审查 v10.35 #5): execJsx 的"重发"分流 —— 只读函数可安全重发, 写动作不可。
   //   ⚠ 宁可让用户多试点一次, 也不能让宿主重复执行不可逆动作。
-  var READONLY_FNS = ["runPreflight", "pfDocKey", "pfLinkScope", "pfThDefaults"];
+  var READONLY_FNS = ["runPreflight", "pfDocKey", "pfLinkScope", "pfThDefaults", "pfSavePdfPreviewName"];
   function execJsx(call, cb, isReadOnly) {
     if (isReadOnly === undefined) {
       isReadOnly = false;
@@ -461,6 +465,244 @@
   function snapOp() { return SNAP_OP; }
   function trapWidth() { return TRAP_W; }
   function trapAlign() { return TRAP_ALIGN; }
+
+  // ---------- v13.03: 保存 PDF 设置(v13.11 起整块放在点顶栏保存键弹出的「保存 PDF」弹窗里) ----------
+  //   PDF 预设默认与「存储 Adobe PDF」当前那张自定义预设逐字一致(注意 300 后是两个空格)。
+  var PDF_PRESET_DEF = "PDF1.4 平均300  灰度单色无";
+  var SAVE_OUTLINE = true, SAVE_EMBED = true, SAVE_OPEN = true, SAVE_CONFIRM = true;
+  var SAVE_PRESET = PDF_PRESET_DEF;
+  var SAVE_LOC = "same";
+  var SAVE_DRAFT = null;
+  var SAVE_DLG_OPEN = false;
+  // v13.13: 「用AI打开」默认改为勾选 —— 旧版默认关时落盘的 0 用一次性迁移标记作废
+  // v13.15: 转曲保护三项默认全开；确认倒计时固定 3 秒，不再提供秒数设置
+  var AI_GUARD = true, FONT_GUARD = true, OVERFLOW_GUARD = true, GUARD_SEC = 3;
+  try {
+    var svO = localStorage.getItem(PF_KEYS.saveOutline);
+    if (svO !== null) SAVE_OUTLINE = (svO === "1");
+    var svE = localStorage.getItem(PF_KEYS.saveEmbed);
+    if (svE !== null) SAVE_EMBED = (svE === "1");
+    if (localStorage.getItem(PF_KEYS.saveOpenMig) === null) {
+      try {
+        localStorage.setItem(PF_KEYS.saveOpenMig, "1");
+        localStorage.setItem(PF_KEYS.saveOpen, "1");
+      } catch (eOM1) {}
+    } else {
+      var svP = localStorage.getItem(PF_KEYS.saveOpen);
+      if (svP !== null) SAVE_OPEN = (svP === "1");
+    }
+    var svC = localStorage.getItem(PF_KEYS.saveConfirm);
+    if (svC !== null) SAVE_CONFIRM = (svC === "1");
+    var svR = localStorage.getItem(PF_KEYS.savePreset);
+    if (svR !== null) SAVE_PRESET = svR;
+    var svL = localStorage.getItem(PF_KEYS.saveLoc);
+    if (svL === "desktop" || svL === "same") SAVE_LOC = svL;
+    var agS = localStorage.getItem(PF_KEYS.aiGuard);
+    if (agS !== null) AI_GUARD = (agS === "1");
+    var gfS = localStorage.getItem(PF_KEYS.guardFont);
+    if (gfS !== null) FONT_GUARD = (gfS === "1");
+    var goS = localStorage.getItem(PF_KEYS.guardOverset);
+    if (goS !== null) OVERFLOW_GUARD = (goS === "1");
+  } catch (eSVLoad) {}
+  function guardSave() {
+    try {
+      localStorage.setItem(PF_KEYS.aiGuard, AI_GUARD ? "1" : "0");
+      localStorage.setItem(PF_KEYS.guardFont, FONT_GUARD ? "1" : "0");
+      localStorage.setItem(PF_KEYS.guardOverset, OVERFLOW_GUARD ? "1" : "0");
+    } catch (eAGS) {}
+  }
+  var PDF_PRESETS = null;
+  var PDF_PRESETS_TRIED = false;
+  var PDF_PRESETS_REQ = false;
+  var PDF_PRESETS_CBS = [];
+  var SET_OPEN = false;
+
+  function savePrefsSave() {
+    try {
+      localStorage.setItem(PF_KEYS.saveOutline, SAVE_OUTLINE ? "1" : "0");
+      localStorage.setItem(PF_KEYS.saveEmbed, SAVE_EMBED ? "1" : "0");
+      localStorage.setItem(PF_KEYS.saveOpen, SAVE_OPEN ? "1" : "0");
+      localStorage.setItem(PF_KEYS.saveConfirm, SAVE_CONFIRM ? "1" : "0");
+      localStorage.setItem(PF_KEYS.savePreset, SAVE_PRESET);
+      localStorage.setItem(PF_KEYS.saveLoc, SAVE_LOC);
+    } catch (eSVS) {}
+  }
+  function saveDraftOpen() {
+    SAVE_DRAFT = { outline: SAVE_OUTLINE, embed: SAVE_EMBED, open: SAVE_OPEN,
+                   confirm: SAVE_CONFIRM, preset: SAVE_PRESET, loc: SAVE_LOC };
+  }
+  var SAVE_BASE_NAME = "原文件名", savePrevSeq = 0;
+  function saveBaseFromDocName(nm) {
+    var s = String(nm || "");
+    var dot = s.lastIndexOf(".");
+    if (dot > 0) s = s.substring(0, dot);
+    return s || "原文件名";
+  }
+  function saveTagText(outlineVal) { return (outlineVal === false) ? "未转曲" : "转曲"; }
+  function savePreviewHtml(txt) {
+    return "将保存为：<b>" + esc(String(txt || "原文件名 转曲1.pdf")) + "</b>";
+  }
+  // v13.34: 底部预览只展示当前目标目录下将要生成的自动编号文件名，不占号；
+  //   真正编号在 JSX 保存那一刻按目标目录已有文件再算一遍，预览取消不影响下次编号。
+  function refreshSavePreview() {
+    var d = SAVE_DRAFT || { outline: SAVE_OUTLINE, loc: SAVE_LOC };
+    var outOn = d.outline !== false;
+    var locVal = (d.loc === "desktop") ? "desktop" : "same";
+    var seq = ++savePrevSeq;
+    var el = $("svPreview");
+    if (el) el.innerHTML = savePreviewHtml(SAVE_BASE_NAME + " " + saveTagText(outOn) + "1.pdf");
+    execJsx("pfSavePdfPreviewName(" + (outOn ? "true" : "false") + ", " + JSON.stringify(locVal) + ");", function (res) {
+      if (seq !== savePrevSeq || !SAVE_DLG_OPEN) return;
+      if (res && res.ok && res.name) {
+        if (res.baseName) SAVE_BASE_NAME = String(res.baseName);
+        var pv = $("svPreview");
+        if (pv) pv.innerHTML = savePreviewHtml(String(res.name));
+      }
+    });
+  }
+  function saveDraftCommit() {
+    if (SAVE_DRAFT) {
+      SAVE_OUTLINE = !!SAVE_DRAFT.outline;
+      SAVE_EMBED = !!SAVE_DRAFT.embed;
+      SAVE_OPEN = !!SAVE_DRAFT.open;
+      SAVE_CONFIRM = !!SAVE_DRAFT.confirm;
+      SAVE_PRESET = String(SAVE_DRAFT.preset || "");
+      SAVE_LOC = (SAVE_DRAFT.loc === "desktop") ? "desktop" : "same";
+    }
+    savePrefsSave();
+  }
+  function pdfPresetsEnsure(cb) {
+    if (PDF_PRESETS) { if (cb) cb(true); return; }
+    if (PDF_PRESETS_TRIED && !PDF_PRESETS_REQ) { if (cb) cb(false); return; }
+    if (cb) PDF_PRESETS_CBS.push(cb);
+    if (PDF_PRESETS_REQ) return;
+    PDF_PRESETS_REQ = true;
+    execJsx("pfPdfPresets();", function (data) {
+      PDF_PRESETS_REQ = false;
+      PDF_PRESETS_TRIED = true;
+      var ok = false;
+      if (data && data.ok && data.list && typeof data.list.length === "number") {
+        var arr = [], i;
+        for (i = 0; i < data.list.length; i++) {
+          if (data.list[i] !== undefined && data.list[i] !== null && String(data.list[i]) !== "") {
+            arr.push(String(data.list[i]));
+          }
+        }
+        PDF_PRESETS = arr;
+        ok = true;
+      }
+      var cbs = PDF_PRESETS_CBS.slice();
+      PDF_PRESETS_CBS = [];
+      for (var j = 0; j < cbs.length; j++) {
+        try { cbs[j](ok); } catch (eCb) {}
+      }
+    });
+  }
+  function savePresetOptions(cur) {
+    var out = [{ v: "", t: "Illustrator 默认设置" }], seen = {}, i, arr = PDF_PRESETS || [];
+    seen[""] = true;
+    for (i = 0; i < arr.length; i++) {
+      if (seen[arr[i]]) continue;
+      seen[arr[i]] = true;
+      out.push({ v: arr[i], t: arr[i] });
+    }
+    if (!seen[cur]) out.splice(1, 0, { v: cur, t: cur });
+    return out;
+  }
+  function drawSave() {
+    var box = $("setSave");
+    if (!box) return;
+    var d = SAVE_DRAFT || { outline: SAVE_OUTLINE, embed: SAVE_EMBED, open: SAVE_OPEN,
+                            confirm: SAVE_CONFIRM, preset: SAVE_PRESET, loc: SAVE_LOC };
+    var rows = [
+      ["sv_outline", "outline", "文字转曲", "勾选后先在副本中转曲全部文字(含隐藏文字，先解锁锁定对象)，原 AI 文件不受影响"],
+      ["sv_embed", "embed", "图片嵌入", "勾选后先把全部链接图嵌入副本，再保存 PDF"],
+      ["sv_open", "open", "用AI打开", "保存完成后用 Illustrator 打开生成的 PDF，不走系统默认阅读器"],
+      ["sv_confirm", "confirm", "覆盖同名 PDF 前确认", "目标 PDF 已存在时先弹窗确认；不勾选则直接覆盖"]
+    ];
+    var h = '<div class="set-sv-list">', i;
+    for (i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      h += '<label class="set-sv-row" title="' + esc(r[3]) + '">' +
+        '<input type="checkbox" id="' + r[0] + '"' + (d[r[1]] ? " checked" : "") + '>' +
+        "<span>" + esc(r[2]) + "</span></label>";
+    }
+    h += "</div>";
+    var curLoc = (d.loc === "desktop") ? "desktop" : "same";
+    h += '<div class="set-sv-row set-sv-loc"><label class="set-sv-lb" for="sv_loc">保存位置</label>' +
+      '<select class="sv-sel" id="sv_loc" title="PDF 保存到 AI 原稿所在文件夹，或保存到桌面">' +
+      '<option value="same"' + (curLoc === "same" ? " selected" : "") + ">AI 同目录</option>" +
+      '<option value="desktop"' + (curLoc === "desktop" ? " selected" : "") + ">桌面</option>" +
+      "</select></div>";
+    var cur = String(d.preset || "");
+    var opts = savePresetOptions(cur);
+    h += '<div class="set-sv-row set-sv-preset"><label class="set-sv-lb" for="sv_preset">PDF 预设</label>' +
+      '<select class="sv-sel" id="sv_preset" title="另存 PDF 时套用的 Illustrator 预设；默认是「' +
+      esc(PDF_PRESET_DEF) + '」">';
+    for (i = 0; i < opts.length; i++) {
+      h += '<option value="' + esc(opts[i].v) + '"' + (opts[i].v === cur ? " selected" : "") +
+        ">" + esc(opts[i].t) + "</option>";
+    }
+    h += "</select></div>";
+    h += '<div class="set-sv-preview" id="svPreview">' +
+      savePreviewHtml(SAVE_BASE_NAME + " " + saveTagText(d.outline !== false) + "1.pdf") + "</div>";
+    box.innerHTML = h;
+    for (i = 0; i < rows.length; i++) {
+      (function (id, key) {
+        var el = $(id);
+        if (!el) return;
+        el.onchange = function () {
+          if (!SAVE_DRAFT) saveDraftOpen();
+          SAVE_DRAFT[key] = !!el.checked;
+          if (key === "outline") refreshSavePreview();
+        };
+      })(rows[i][0], rows[i][1]);
+    }
+    var locEl = $("sv_loc");
+    if (locEl) locEl.onchange = function () {
+      if (!SAVE_DRAFT) saveDraftOpen();
+      SAVE_DRAFT.loc = (locEl.value === "desktop") ? "desktop" : "same";
+      refreshSavePreview();
+    };
+    var sel = $("sv_preset");
+    if (sel) sel.onchange = function () {
+      if (!SAVE_DRAFT) saveDraftOpen();
+      SAVE_DRAFT.preset = sel.value;
+    };
+  }
+  function refreshSavePresetOptions() {
+    var sel = $("sv_preset");
+    if (!sel || !PDF_PRESETS) return;
+    var curVal = SAVE_DRAFT ? String(SAVE_DRAFT.preset || "") : String(SAVE_PRESET || "");
+    var opts = savePresetOptions(curVal), h = "";
+    for (var i = 0; i < opts.length; i++) {
+      h += '<option value="' + esc(opts[i].v) + '"' + (opts[i].v === curVal ? " selected" : "") +
+        ">" + esc(opts[i].t) + "</option>";
+    }
+    sel.innerHTML = h;
+  }
+  // v13.11: 点顶栏保存键一定先弹「保存 PDF」弹窗，选项即原设置弹层里的保存选项。
+  //   确认 = 选项落盘并记住(下次打开仍按这次确认的值) + 走原来的保存流程；取消/点遮罩 = 丢弃本次改动不保存。
+  function openSaveDlg() {
+    if (SAVE_DLG_OPEN) return;
+    saveDraftOpen();
+    SAVE_DLG_OPEN = true;
+    SAVE_BASE_NAME = saveBaseFromDocName(docNameNow());
+    drawSave();
+    var sm = $("saveMask");
+    if (sm) sm.classList.remove("hidden");
+    pdfPresetsEnsure(function (ok) {
+      if (ok && SAVE_DLG_OPEN) refreshSavePresetOptions();
+    });
+    refreshSavePreview();
+  }
+  function closeSaveDlg(commit) {
+    if (commit) saveDraftCommit();
+    SAVE_DRAFT = null;
+    SAVE_DLG_OPEN = false;
+    var sm = $("saveMask");
+    if (sm) sm.classList.add("hidden");
+  }
   function trapEqText() {   // 对齐下拉右侧那句换算提示(随对齐方式变; 要短, 240px 卡宽下不能折行)
     return TRAP_ALIGN === "inside" ? "内缩 = 宽" : "外扩 = 宽÷2";
   }
@@ -749,6 +991,34 @@
   function initSettings() {
     var list = $("setList"), mask = $("setMask");
     if (!list || !mask) return;
+    // v13.04: 设置弹层改为左列分区简介/切换 + 右列当前分区设置。
+    //   只切换显示，不改草稿：各分区里的控件仍共用同一份未确认状态，关闭统一回滚。
+    var setTabBtns = document.querySelectorAll("[data-set-tab]");
+    var setPanes = document.querySelectorAll("[data-set-pane]");
+    function setSetTab(name) {
+      var i;
+      for (i = 0; i < setTabBtns.length; i++) {
+        var on = setTabBtns[i].getAttribute("data-set-tab") === name;
+        setTabBtns[i].classList.toggle("on", on);
+        setTabBtns[i].setAttribute("aria-selected", on ? "true" : "false");
+      }
+      for (i = 0; i < setPanes.length; i++) {
+        var pane = setPanes[i];
+        var show = pane.getAttribute("data-set-pane") === name;
+        pane.classList.toggle("hidden", !show);
+        if (show) pane.scrollTop = 0;
+      }
+      // v13.32: 真正滚动的是外层 .set-panes(原写在内层 .set-pane 上不生效，切走再切回没回顶部)
+      if (typeof document.querySelector === "function") {
+        var panesBox = document.querySelector(".set-panes");
+        if (panesBox) panesBox.scrollTop = 0;
+      }
+    }
+    for (var sti = 0; sti < setTabBtns.length; sti++) {
+      setTabBtns[sti].addEventListener("click", function () {
+        setSetTab(this.getAttribute("data-set-tab") || "cards");
+      });
+    }
     // v10.1: 关闭 = 放弃未确认的草稿
     function closeSet(commit) {
       if (commit) {
@@ -757,18 +1027,21 @@
         // v10.43(P1-b): 落盘取草稿 SET_OVP(没改过则用进场快照), 快照本身永不被写
         if (SET_SNAP) writeOvpMode(SET_OVP !== null ? SET_OVP : SET_SNAP.ovp);   // 叠印版本 → pf_ovpMode
         thDraftCommit();                            // 阈值 → pf_th
+        tinyUnitSave();                             // v13.24: 极小字号单位也在确认时才落盘
       } else {
         // 回滚: 开关 / 顺序 复位; 叠印 UI 复位(localStorage 本就未动); 阈值草稿丢弃
         if (SET_SNAP) {
           CARD_CK = SET_SNAP.ck.slice();
           CARD_ORDER = SET_SNAP.order.slice();
           applyOvpModeUI(SET_SNAP.ovp);
+          TINY_UNIT = SET_SNAP.unit || "pt";
         }
         thDraftDiscard();
       }
       // v10.43(P1-b): 撤草稿同撤快照; 回滚用的 SET_SNAP.ovp 现在是干净的进场原值
       SET_SNAP = null;
       SET_OVP = null;
+      SET_OPEN = false;
       setTipShow("", false);
       mask.classList.add("hidden");
     }
@@ -907,7 +1180,6 @@
         var uSel = $("thu_tiny");
         if (uSel) uSel.onchange = function () {
           TINY_UNIT = (uSel.value === "mm") ? "mm" : "pt";
-          tinyUnitSave();
           var tIn = $("th_tiny");
           if (tIn) { tIn.step = tinyStep(); tIn.min = tinyMin(); }
           fillDraftInputs();
@@ -915,17 +1187,20 @@
         };
     }
 
+    // v13.21: 转曲保护设置移到确认框内的折叠面板，设置弹层只保留开关顺序与阈值设置
     drawRows();
     drawTh();
     fillDraftInputs();
 
-    var gear = $("btnSet");
-    if (gear) gear.addEventListener("click", function () {
+    // v13.15: 设置页入口统一收成 openSetPage(tab)，顶栏齿轮打开设置弹层
+    function openSetPage(tabName) {
       // v10.37: 进场快照 —— 三项即时项的"当时值", 供「关闭」整体回滚
       // v10.43(P1-b): 每次进场先把叠印草稿清空(上一次弹层可能改过没确认)
       SET_OVP = null;
-      SET_SNAP = { ck: CARD_CK.slice(), order: CARD_ORDER.slice(), ovp: readOvpMode() };
+      SET_SNAP = { ck: CARD_CK.slice(), order: CARD_ORDER.slice(), ovp: readOvpMode(), unit: TINY_UNIT };
+      SET_OPEN = true;
       setTipShow("", false);
+      setSetTab(tabName || "cards");
       mask.classList.remove("hidden");
       thDraftInit();                    // 以"当前生效值"起稿
       drawRows(); drawTh(); fillDraftInputs();
@@ -942,7 +1217,9 @@
         if (thFocusedKey()) { thDraftFillGaps(); return; }
         thDraftInit(); drawTh(); fillDraftInputs();
       }, true);
-    });
+    }
+    var gear = $("btnSet");
+    if (gear) gear.addEventListener("click", function () { openSetPage("cards"); });
     // v10.1: 「确认」= 草稿落盘并关闭(阈值不会边打边存)
     var okSet = $("setOk");
     if (okSet) okSet.addEventListener("click", function () {
@@ -1071,6 +1348,7 @@
     el.textContent = msg;
     el.classList.remove("hidden");
     $("notice").classList.add("hidden");
+    $("notice").classList.remove("warn");
   }
 
   // 成功提示(绿色,5 秒后自动消失)
@@ -1081,6 +1359,19 @@
     var el = $("notice");
     if (!el) return;
     el.textContent = msg;
+    el.classList.remove("warn");
+    el.classList.remove("hidden");
+    $("error").classList.add("hidden");
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(function () { el.classList.add("hidden"); }, 5000);
+  }
+
+  // 部分成功但有失败项的提示(黑底琥珀边,5 秒自动消失；与成功绿条/整败红条区分开)
+  function showWarn(msg) {
+    var el = $("notice");
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add("warn");
     el.classList.remove("hidden");
     $("error").classList.add("hidden");
     if (noticeTimer) clearTimeout(noticeTimer);
@@ -1746,11 +2037,11 @@
       fHtml = parts;
       if (d.fonts.truncated) fHtml += '<div class="dim">(仅列出前 ' + thv("scan") + ' 个)</div>';
     }
-    // v8.8: 混合字体帧提示 —— 这类帧(一帧里多种字体、或字体名读不出)整帧无法判缺，
-    //   旧实现一声不响。这是漏报面最大的一类，至少让用户知道有多少帧没被检查。
-    var mixF = (d.fonts && d.fonts.mixedFonts) ? d.fonts.mixedFonts : 0;
-    if (mixF > 0) fHtml += '<div class="dim">另有 <b class="warn-t">' + mixF +
-      '</b> 个文本框含多种字体(或字体名读不出)，未参与缺失字体检测。</div>';
+    // v13.35: 正常中英混排已逐字收齐真实字体名参与缺字检测，不再单列「混合字体未检测」；
+    //   只有字体名真读不出的文本框才提示未参与缺字检查。
+    var unF = (d.fonts && d.fonts.unreadableFonts) ? d.fonts.unreadableFonts : 0;
+    if (unF > 0) fHtml += '<div class="dim">另有 <b class="warn-t">' + unF +
+      '</b> 个文本框字体名读不出，未参与缺失字体检测。</div>';
 
     // v12.29(选 B): 文本溢出块重新加回 —— 判据换成"字符数对账", 见 jsx 的 pfOversetInfo。
     //   ⚠ v12.33 起卡头补一颗"溢出"徽标(三态, 见下方 ovsChip)。v12.29 当时不补的理由是
@@ -1873,8 +2164,8 @@
     if (d.fonts.totalText > 0 || htx) {
       fHtml += '<div class="action-row">' +
         '<div class="chk-row">' +
-        '<label class="chk" title="显示隐藏图层，并取消对象级隐藏"><input type="checkbox" id="chkShowAll"> 显示全部</label>' +
-        '<label class="chk" title="解锁图层，并解除对象级锁定与锁定组"><input type="checkbox" id="chkUnlockAll"> 解锁全部</label>' +
+        '<label class="chk" title="转曲时临时显示隐藏图层和隐藏对象，转完自动恢复隐藏"><input type="checkbox" id="chkShowAll"> 显示全部</label>' +
+        '<label class="chk" title="解锁图层、锁定组与锁定对象，解锁后保持解锁状态"><input type="checkbox" id="chkUnlockAll"> 解锁全部</label>' +
         '</div>' +
         '<button class="btn-action" id="btnOutline">一键转曲</button>' +
         '</div>';
@@ -2703,12 +2994,27 @@
   // 刷新检查结果 + 结论补放
   //   v10.43(P1-a): 结论先存变量、不急着显示 —— run() 被 scanBusy 挡下时它开头那句
   //   "正在检查中"会覆盖提示, 操作成败就石沉大海; 挪到 run() 之后按需补放。
+  var actWarnFlag = false;
   function actFinish(failed, msg) {
+    var isWarn = actWarnFlag && !failed;
+    actWarnFlag = false;
     // v8.8: 失败时传 keepError，避免刚弹的红条被本轮 run() 抹掉
     run(true, failed);
     if (scanBusy && msg) {
-      if (failed) showError(msg); else showNotice(msg);
+      if (failed) showError(msg); else if (isWarn) showWarn(msg); else showNotice(msg);
     }
+  }
+
+  // v13.35: 后端动作 ok:true 但存在部分失败项时的判定(不动 JSX ok 以免 execActionMulti fail-fast 误中断后续步骤)
+  function actionHasPartialFail(data) {
+    if (!data || !data.ok) return false;
+    try {
+      if ((parseInt(data.failed, 10) || 0) > 0) return true;
+      if (data.failedNames && data.failedNames.length > 0) return true;
+      if (data.grad && (parseInt(data.grad.failed, 10) || 0) > 0) return true;
+      if (data.patt && (parseInt(data.patt.failed, 10) || 0) > 0) return true;
+    } catch (eAP) {}
+    return false;
   }
 
   // 失败文案(两个执行器同款)
@@ -2716,6 +3022,119 @@
     return (data && data.error)
       ? data.error
     : "操作没有正常完成。请点右上角的刷新按钮后重试；若反复出现，请重新打开面板。";
+  }
+
+  // v13.34: 顶栏保存 PDF —— 副本另存自动命名「原文件名 转曲N.pdf」(勾转曲) 或「未转曲N.pdf」(不勾)，原文件不动。
+  //   先探一次文档指纹防切文档误存; 序号按目标目录磁盘已有文件自动顺延。
+  var saveProbing = false, saveProbeTimer = null, saveProbeSeq = 0;
+  function runSavePdf(overwrite, noOutline, allowOutlineRisk, allowEmbedRisk) {
+    if (actionBusy) { showNotice("当前有操作正在执行，请稍候再试。"); return; }
+    var svSeq = ++actionSeq;
+    var ldEl = $("loading");
+    if (ldEl) ldEl.textContent = "正在保存 PDF…";
+    var svTimer = actBegin();
+    function restoreLoadText() {
+      if (ldEl) ldEl.textContent = "正在检查…";
+    }
+    // 保存不重跑扫描(文档没被改), 所以这里要把 actBegin 禁用的卡片动作键一并放回,
+    //   否则保存一次之后各卡的红按钮会一直灰着。
+    function restoreSaveUi() {
+      restoreLoadText();
+      var bts = document.querySelectorAll(".btn-action");
+      for (var bi = 0; bi < bts.length; bi++) bts[bi].disabled = false;
+    }
+    var wantOutline = SAVE_OUTLINE && !noOutline;
+    var call = "pfSavePdfCopy(" +
+      (wantOutline ? "true" : "false") + ", " +
+      (SAVE_EMBED ? "true" : "false") + ", " +
+      JSON.stringify(String(SAVE_PRESET || "")) + ", " +
+      (overwrite ? "true" : "false") + ", " +
+      (SAVE_OPEN ? "true" : "false") + ", " +
+      JSON.stringify(SAVE_LOC === "desktop" ? "desktop" : "same") + ", " +
+      (allowOutlineRisk ? "true" : "false") + ", " +
+      (allowEmbedRisk ? "true" : "false") + ");";
+    execJsx(call, function (data, raw) {
+      if (svSeq !== actionSeq) { clearTimeout(svTimer); return; }
+      if (data && data.needSaveGuard) {
+        actEnd(svTimer);
+        restoreSaveUi();
+        var gr = data.risks || {};
+        var er = data.embedRisks || {};
+        // v13.20: 缺字体 / 文本溢出 / 图片链接丢失合并为一个倒计时确认框，一次列清全部待处理项。
+        //   缺字体与文本溢出仍受「转曲保护」两个开关控制；图片链接丢失始终提示。
+        var gFont = FONT_GUARD && (gr.missing > 0 || gr.hiddenMissing > 0 || gr.mixed > 0);
+        var gOver = OVERFLOW_GUARD && (gr.overflow > 0 || gr.failed > 0);
+        var eMiss = er.missing > 0;
+        if (!gFont && !gOver && !eMiss) {
+          runSavePdf(overwrite, false, true, allowEmbedRisk);
+          return;
+        }
+        var rParts = [];
+        var gRisk = outlineRiskMsg(gr, gFont, gOver);
+        if (gRisk) rParts.push(gRisk);
+        if (eMiss) {
+          var eRisk = embedRiskMsg(er);
+          if (eRisk) rParts.push(eRisk);
+        }
+        // v13.32: 保存流程弹出的确认框统一「保存前确认 / 仍要保存 / 确定仍要保存？」；
+        //   同名覆盖并入本弹窗说明并在确认后直接 overwrite=true，不再连弹「确认覆盖」；
+        //   风险项组内单换行收紧，动作块与最后问句各自空一行成组。
+        var sSteps = [];
+        if (data.targetExists) {
+          sSteps.push("同名 PDF 已存在(" + (data.name || "目标文件") + ")，覆盖原文件。");
+        }
+        if (eMiss) sSteps.push("丢失链接的图片跳过嵌入，照常保存。");
+        if (gFont || gOver) sSteps.push("全部文字(含隐藏文字)直接转曲，不替换缺失字体。");
+        var sTail = "继续保存时：\n" + numSteps(sSteps) + "\n不改动原 AI 文件。\n\n确定仍要保存？";
+        var pMsg = rParts.join("\n") + (rParts.length ? "\n\n" : "") + sTail;
+        // v13.23: 保存风险确认弹窗统一显示「转曲保护设置」折叠面板，仅图片链接丢失也保留入口
+        customTimedConfirm(pMsg, function () {
+          runSavePdf(true, false, true, true);
+        }, "保存前确认", GUARD_SEC, "仍要保存", true);
+        return;
+      }
+      if (data && data.needConfirm) {
+        actEnd(svTimer);
+        restoreSaveUi();
+        if (SAVE_CONFIRM) {
+          var fn = data.name || "同名 PDF";
+          var locTxt = (SAVE_LOC === "desktop") ? "桌面" : "AI 同目录";
+          customConfirm("同名 PDF 已存在: " + fn + "\n保存位置: " + locTxt +
+            "\n\n覆盖后原 PDF 无法恢复，确定覆盖？",
+            function () { runSavePdf(true, noOutline, allowOutlineRisk, allowEmbedRisk); }, "确认覆盖", "覆盖");
+        } else {
+          runSavePdf(true, noOutline, allowOutlineRisk, allowEmbedRisk);
+        }
+        return;
+      }
+      actEnd(svTimer);
+      restoreSaveUi();
+      if (data && data.ok) showNotice(data.message || "PDF 已保存。");
+      else showError(actFailMsg(data, raw));
+    });
+  }
+  function onSavePdf() {
+    if (actionBusy) { showNotice("当前有操作正在执行，请稍候再试。"); return; }
+    if (saveProbing) return;
+    saveProbing = true;
+    var mySeq = ++saveProbeSeq;
+    if (saveProbeTimer) { clearTimeout(saveProbeTimer); saveProbeTimer = null; }
+    saveProbeTimer = setTimeout(function () {
+      saveProbing = false;
+      saveProbeTimer = null;
+      saveProbeSeq++;
+    }, 10000);
+    execJsx("pfDocKey();", function (d) {
+      if (mySeq !== saveProbeSeq) return;
+      saveProbing = false;
+      if (saveProbeTimer) { clearTimeout(saveProbeTimer); saveProbeTimer = null; }
+      if (!d || !d.ok || !d.key) { runSavePdf(!SAVE_CONFIRM); return; }
+      if (lastDocKey && d.key !== lastDocKey) {
+        showError("检测到文档已切换，为免误存，操作已取消。请重新点击。");
+        return;
+      }
+      runSavePdf(!SAVE_CONFIRM);
+    });
   }
 
   function execAction(jsxFns, successMsg) {
@@ -2731,6 +3150,7 @@
       if (mySeq !== actionSeq) { clearTimeout(actTimer); return; }
       actEnd(actTimer);
       var ok = !!(data && data.ok);
+      actWarnFlag = ok && actionHasPartialFail(data);
       // v8.8: 失败路径要保留错误提示(见 actFinish)
       var actMsg = ok ? (data.message || successMsg || "操作完成") : actFailMsg(data, raw);
       actFinish(!ok, actMsg);
@@ -2748,7 +3168,7 @@
     if (!calls || !calls.length) return;
     var mySeq = ++actionSeq;   // v12.6: 整串共用一个轮次号
     var actTimer = actBegin();
-    var msgs = [], idx = 0, failed = null, raw0 = "";
+    var msgs = [], idx = 0, failed = null, raw0 = "", hasPartFail = false;
     function step() {
       // v12.6: 已被新一轮接管 ⇒ 立刻停(不再发下一个 call, 也不 actEnd)。
       //   已发出的 jsx 照跑完, 但后续步骤不再执行 —— 否则两串操作会交错,
@@ -2760,6 +3180,7 @@
         var multiMsg = multiFailed
           ? actFailMsg(failed.data, raw0)
         : (msgs.join(" ") || successMsg || "操作完成");
+        actWarnFlag = !multiFailed && hasPartFail;
         actFinish(multiFailed, multiMsg);
         return;
       }
@@ -2767,6 +3188,7 @@
       execJsx(call, function (data, raw) {
         if (data && data.ok) {
           if (data.message) msgs.push(data.message);
+          if (actionHasPartialFail(data)) hasPartFail = true;
           step();
         } else {
           failed = { data: data }; raw0 = raw;
@@ -2845,19 +3267,56 @@
   function docKey(d) { return d.docName + "|" + d.docPath; }
 
   // 自定义确认框(替代原生 confirm: 原生无法改配色/按钮文字/字号)
-  // 黑色主题 + 中文大按钮; 回车=确定, Esc=取消
+  // 黑色主题 + 中文大按钮；不支持键盘快捷键，统一由鼠标点「确定/取消」
   // v9.9: 第三参 title —— 标题按场景给(确认转曲 / 确认嵌入 / 确认清除叠印), 缺省仍为"提示"
   // v12.45: 确认框正文里的关键信息标黄 —— 数量(带单位)、"会直接修改文档" 走琥珀,
   //   "不可撤销 / 无法恢复" 走红。规则驱动而不是逐句加标记: 文案改了照样生效。
   //   ⚠ 必须先转义再包 span(文案里有 % 与 < 这类字符), 否则会被当成标签解析。
   // v13.01: 删掉快捷键(Ctrl+数字)文案与对应高亮规则 —— 全站不再提快捷键
+  // v13.32: 统一序号工具 —— 2 条及以上才挂 ①②… 序号(单条孤零零的 ① 不挂)，超过 ⑩ 用 11、 保持同一格式
+  function numSteps(lines) {
+    if (!lines || !lines.length) return "";
+    if (lines.length === 1) return String(lines[0]);
+    var marks = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨", "⑩"];
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var m = marks[i] ? marks[i] + "、" : (i + 1) + "、";
+      out.push(m + lines[i]);
+    }
+    return out.join("\n");
+  }
+  // v13.29: 弹窗正文按行渲染成块；带序号(①、/ 11.)或警示符号(⚠)的行拆成
+  //   「标记 + 正文」两列，正文软换行后悬挂缩进到第一行正文起点，不再回到最左。
   function dlgMark(msg) {
-    var s = String(msg == null ? "" : msg)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    s = s.replace(/(\d+(?:\.\d+)?(?:\s*[~-]\s*\d+(?:\.\d+)?)?)(\s*)(个|处|张|项|%|mm|pt|ppi)/g,
-                  '<span class="hl">$1$2$3</span>');
-    s = s.replace(/会直接修改文档/g, '<span class="hl">$&</span>');
-    s = s.replace(/不可撤销|无法恢复|无法撤销|会被删掉/g, '<span class="hl-bad">$&</span>');
+    function hl(t) {
+      var x = String(t == null ? "" : t)
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      // v13.15: 缺字体 / 文本溢出标签用亮黄加粗突出；v13.16: 非 PDF 原稿提示同样标黄；v13.19: 图片链接丢失
+      // v13.26: 同名文件 / 覆盖 / 不动原稿等关键限定同样用亮黄加粗
+      x = x.replace(/不是 PDF 文件|混合字体|缺字体未查全|文本溢出未查全|缺字体|文本溢出|图片链接丢失|同名 PDF 已存在|覆盖原文件|不改动原 AI 文件|原稿不动|隐藏图层及其中的对象一律保留/g,
+                    '<span class="hl-key">$&</span>');
+      x = x.replace(/(\d+(?:\.\d+)?(?:\s*[~-]\s*\d+(?:\.\d+)?)?)(\s*)(个|处|张|项|%|mm|pt|ppi)/g,
+                    '<span class="hl">$1$2$3</span>');
+      x = x.replace(/会直接修改文档|会直接修改原稿|无法嵌入/g, '<span class="hl">$&</span>');
+      x = x.replace(/此操作不可撤销|不可撤销|无法恢复|无法撤销|会被删掉|会被直接替换|会被替换/g, '<span class="hl-bad">$&</span>');
+      x = x.replace(/⚠/g, '<span class="hl-bad">$&</span>');
+      return x;
+    }
+    var raw = String(msg == null ? "" : msg);
+    var lines = raw.split("\n");
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i];
+      if (!ln) { out.push('<div class="dlg-gap"></div>'); continue; }
+      var mm = ln.match(/^((?:[①-⑳](?:、|\s+)?|\d{1,2}[.、](?:、|\s+)|[⚠·•]\s*))([\s\S]*)$/);
+      if (mm) {
+        out.push('<div class="dlg-li"><span class="dlg-num">' + hl(mm[1]) +
+                 '</span><span class="dlg-txt">' + hl(mm[2]) + '</span></div>');
+      } else {
+        out.push('<div class="dlg-p">' + hl(ln) + '</div>');
+      }
+    }
+    var s = out.join("\n");
     return s;
   }
   // 设置弹层标题栏内提示(弹层 z-index:1000 会盖住底部 .notice, 故弹层内提示直接放在标题行右侧)
@@ -2867,13 +3326,78 @@
     el.textContent = msg || "";
     el.className = "set-tip" + (isErr ? " err" : "");
   }
-  function customConfirm(msg, onOk, title) {
+  // v13.13: 确认框倒计时定时器: 普通确认框打开时也要停掉，避免旧倒计时串台
+  var modalCdTimer = null;
+  function stopModalCd() {
+    if (modalCdTimer) {
+      if (typeof clearInterval === "function") {
+        try { clearInterval(modalCdTimer); } catch (eCIC) {}
+      }
+      modalCdTimer = null;
+    }
+  }
+  // v13.21: 确认框内的「转曲保护设置」折叠面板控制
+  function modalGuardClose() {
+    var box = $("modalGuard"), tg = $("modalGuardToggle"), bd = $("modalGuardBody"), tp = $("modalGuardTip");
+    var ai = $("modalGuardAi"), gf = $("modalGuardFont"), go = $("modalGuardOver");
+    var aiSub = $("modalGuardAiSub"), aiRow = $("modalGuardAiRow");
+    if (box) box.classList.add("hidden");
+    if (bd) bd.classList.add("hidden");
+    if (tg) { tg.onclick = null; tg.setAttribute("aria-expanded", "false"); }
+    if (tp) tp.textContent = "展开设置";
+    if (aiSub) aiSub.classList.add("hidden");
+    if (aiRow) aiRow.title = "打开的不是 PDF 原稿时，先弹出提醒并倒计时";
+    if (ai) ai.onchange = null;
+    if (gf) gf.onchange = null;
+    if (go) go.onchange = null;
+  }
+  function modalGuardOpen(forSave) {
+    var box = $("modalGuard"), tg = $("modalGuardToggle"), bd = $("modalGuardBody"), tp = $("modalGuardTip");
+    var ai = $("modalGuardAi"), gf = $("modalGuardFont"), go = $("modalGuardOver");
+    var aiSub = $("modalGuardAiSub"), aiRow = $("modalGuardAiRow");
+    if (!box) return;
+    box.classList.remove("hidden");
+    if (bd) bd.classList.add("hidden");
+    if (tp) tp.textContent = "展开设置";
+    // v13.32: 保存 PDF 场景下第 1 项对保存本身不起作用，保留位置但标注「仅一键转曲生效」避免误解
+    if (aiSub) aiSub.classList.toggle("hidden", !forSave);
+    if (aiRow) aiRow.title = forSave
+      ? "打开的不是 PDF 原稿时的提醒，只对一键转曲生效；保存 PDF 只查缺字体、文本溢出和图片链接丢失"
+      : "打开的不是 PDF 原稿时，先弹出提醒并倒计时";
+    if (tg) {
+      tg.setAttribute("aria-expanded", "false");
+      tg.onclick = function () {
+        var opening = !!(bd && bd.classList.contains("hidden"));
+        if (bd) bd.classList.toggle("hidden", !opening);
+        tg.setAttribute("aria-expanded", opening ? "true" : "false");
+        if (tp) tp.textContent = opening ? "收起" : "展开设置";
+      };
+    }
+    if (ai) {
+      ai.checked = AI_GUARD;
+      ai.onchange = function () { AI_GUARD = !!ai.checked; guardSave(); };
+    }
+    if (gf) {
+      gf.checked = FONT_GUARD;
+      gf.onchange = function () { FONT_GUARD = !!gf.checked; guardSave(); };
+    }
+    if (go) {
+      go.checked = OVERFLOW_GUARD;
+      go.onchange = function () { OVERFLOW_GUARD = !!go.checked; guardSave(); };
+    }
+  }
+  function customConfirm(msg, onOk, title, okText) {
     var mask = $("modalMask"), msgEl = $("modalMsg");
     var titleEl = $("modalTitle");
     var okBtn = $("modalOk"), cancelBtn = $("modalCancel");
     // v10.43(审查 P2-b): 原先 DOM 缺失时 `if (onOk) onOk()` —— 直接执行破坏性操作!
     //   确认框的意义就是"问一句", 问不了时必须**取消**并如实报错, 而不是替用户点确定。
     if (!mask || !msgEl || !okBtn || !cancelBtn) { showError("确认框初始化失败，操作已取消。"); return; }
+    stopModalCd();
+    modalGuardClose();
+    okBtn.disabled = false;
+    okBtn.classList.remove("cd-btn");
+    okBtn.textContent = okText || "确定";
     if (titleEl) titleEl.textContent = title || "提示";
     msgEl.innerHTML = dlgMark(msg);
     // 快捷键全删: 不再监听 Enter/Esc, 也不自动聚焦按钮(焦点留在原按钮上, 鼠标点「确定/取消」才动作)。
@@ -2883,12 +3407,66 @@
     function done(ok) {
       if (closed) return;
       closed = true;
+      stopModalCd();
       mask.classList.add("hidden");
+      modalGuardClose();
       okBtn.onclick = null; cancelBtn.onclick = null;
       if (ok && onOk) onOk();
     }
     okBtn.onclick = function () { done(true); };
     cancelBtn.onclick = function () { done(false); };
+  }
+  // v13.13/v13.15: 带倒计时的转曲保护确认框 —— 倒计时期间确认按钮禁用，取消始终可用；
+  //   v13.21: 框内提供可展开的「转曲保护设置」，展开即见三项提醒开关，勾选立即生效并落盘。
+  function customTimedConfirm(msg, onOk, title, seconds, okText, forSave) {
+    var mask = $("modalMask"), msgEl = $("modalMsg");
+    var titleEl = $("modalTitle");
+    var okBtn = $("modalOk"), cancelBtn = $("modalCancel");
+    if (!mask || !msgEl || !okBtn || !cancelBtn) { showError("确认框初始化失败，操作已取消。"); return; }
+    stopModalCd();
+    modalGuardOpen(forSave === true);
+    var left = parseInt(seconds, 10);
+    if (isNaN(left) || left < 0) left = 0;
+    if (left > 10) left = 10;
+    var baseText = okText || "确定";
+    var closed = false;
+    if (titleEl) titleEl.textContent = title || "提示";
+    msgEl.innerHTML = dlgMark(msg);
+    mask.classList.remove("hidden");
+    function paint() {
+      if (left > 0) {
+        okBtn.disabled = true;
+        okBtn.classList.add("cd-btn");
+        okBtn.textContent = baseText + "(" + left + " 秒)";
+      } else {
+        okBtn.disabled = false;
+        okBtn.classList.remove("cd-btn");
+        okBtn.textContent = baseText;
+      }
+    }
+    function done(ok) {
+      if (closed) return;
+      closed = true;
+      stopModalCd();
+      okBtn.disabled = false;
+      okBtn.classList.remove("cd-btn");
+      okBtn.textContent = baseText;
+      mask.classList.add("hidden");
+      okBtn.onclick = null; cancelBtn.onclick = null;
+      modalGuardClose();
+      if (ok && onOk) onOk();
+    }
+    okBtn.onclick = function () { if (left > 0) return; done(true); };
+    cancelBtn.onclick = function () { done(false); };
+    paint();
+    if (left > 0 && typeof setInterval === "function") {
+      modalCdTimer = setInterval(function () {
+        if (closed) { stopModalCd(); return; }
+        left--;
+        if (left <= 0) { left = 0; stopModalCd(); }
+        paint();
+      }, 1000);
+    }
   }
 
   // v10.35: 动作执行前的文档指纹校验 —— 六个破坏性入口(转曲/嵌入/清叠印/
@@ -2911,27 +3489,144 @@
     });
   }
 
+  function docNameNow() {
+    var nm = "";
+    try { nm = (LAST_SCAN && LAST_SCAN.docName) ? String(LAST_SCAN.docName) : ""; } catch (eDN0) {}
+    if (!nm && lastDocKey) nm = String(lastDocKey).split("|")[0] || "";
+    return nm;
+  }
+  function docIsPdfNow() {
+    var nm = docNameNow();
+    // 还没扫到文档名时不下判断，走原确认流程; docGuard 会在确认后拦住切文档
+    if (!nm) return true;
+    return /\.pdf$/i.test(nm);
+  }
+  // v13.14: 一键转曲前的字体风险统计 —— 缺字体 / 文本溢出时直接转曲会把错误固化成轮廓
+  //   v13.24: 传 showAll=false 时只把可见文字来源的缺字体算作确定风险；隐藏文字缺字单独计数，
+  //           混合字体文本框单列提示人工确认，避免未勾「显示全部」时被隐藏文字的缺字误拦。
+  function outlineRiskInfo(showAll) {
+    var r = { missing: 0, names: [], hiddenMissing: 0, overflow: 0, failed: 0, mixed: 0 };
+    try {
+      var d = LAST_SCAN || {};
+      var mfAll = (d.fonts && d.fonts.missingFonts) ? d.fonts.missingFonts : [];
+      var mfVis = (d.fonts && d.fonts.visibleMissingFonts) ? d.fonts.visibleMissingFonts : mfAll;
+      var mf = showAll ? mfAll : mfVis;
+      r.missing = mf.length || 0;
+      for (var i = 0; i < mf.length && i < 6; i++) r.names.push(String(mf[i]));
+      var ht = d.hiddenText || null;
+      r.hiddenMissing = (showAll && ht && ht.missingCount) ? ht.missingCount : 0;
+      r.mixed = (d.fonts && d.fonts.unreadableFonts) ? d.fonts.unreadableFonts : 0;
+      if (showAll && ht && ht.unreadable) r.mixed += ht.unreadable;
+      var ovs = d.overset || null;
+      r.overflow = (ovs && ovs.count) ? ovs.count : 0;
+      r.failed = (ovs && ovs.failed) ? ovs.failed : 0;
+    } catch (eORI) {}
+    return r;
+  }
+  // v13.15: 按转曲保护开关筛风险，文案精简；guardFont / guardOverset 为 false 时不提示该项
+  // v13.16: 返回纯风险行(无前导空行), 由 onOutline 统一和「不是 PDF 文件」拼成第一条
+  function outlineRiskMsg(r, guardFont, guardOverset) {
+    var lines = [];
+    if (guardFont) {
+      if (r.missing > 0) {
+        var mn = "缺字体: " + r.missing + " 个";
+        var md = "缺失字体";
+        if (r.names.length) {
+          md += "(" + r.names.join("、") + (r.missing > r.names.length ? " 等" : "") + ")";
+        }
+        md += "，转曲可能错字、丢字且无法恢复。";
+        // v13.29: 风险项改回单行自然换行，不再强制「标签: 数量」和说明拆成两行
+        lines.push(mn + md);
+      } else if (r.hiddenMissing > 0) {
+        lines.push("缺字体: 隐藏文字中 " + r.hiddenMissing + " 个文本框用了缺失字体，转曲可能错字、丢字且无法恢复。");
+      }
+      if (r.mixed > 0) {
+        lines.push("缺字体未查全: " + r.mixed + " 个文本框字体名读不出，未参与缺字检查。");
+      }
+    }
+    if (guardOverset) {
+      if (r.overflow > 0) {
+        lines.push("文本溢出: " + r.overflow + " 个文本框溢出，转曲后超出部分会被裁切或丢失且无法恢复。");
+      }
+      if (r.failed > 0) {
+        lines.push("文本溢出未查全: " + r.failed + " 个文本框无法确认是否溢出。");
+      }
+    }
+    // v13.32: 同一组风险项之间单换行收紧，组与组(风险组/动作组/确认问句)之间才空一行
+    return lines.join("\n");
+  }
+  // v13.19: 保存 PDF 图片嵌入前的丢失链接提示
+  function embedRiskMsg(r) {
+    if (!r || !(r.missing > 0)) return "";
+    var s = "图片链接丢失: " + r.missing + " 张";
+    var names = r.names || [];
+    // v13.32: 本函数只用于保存 PDF 风险框，直接说清保存后果(PDF 会缺图且无法恢复)
+    if (names.length) {
+      s += "链接图(" + names.join("、") + (r.missing > names.length ? " 等" : "") + ")找不到源文件，PDF 会缺图且无法恢复。";
+    } else {
+      s += "链接图找不到源文件，PDF 会缺图且无法恢复。";
+    }
+    return s;
+  }
   function onOutline() {
     var showAll = $("chkShowAll") ? $("chkShowAll").checked : CHK_SHOW;
     var unlockAll = $("chkUnlockAll") ? $("chkUnlockAll").checked : CHK_UNLOCK;
-    var action = "";
-    if (unlockAll && showAll) action = "将解锁全部图层与锁定对象(含锁定组)，并显示隐藏图层与隐藏对象，然后转曲文档中全部文字。";
-    else if (showAll) action = "将显示全部图层与隐藏对象(不解锁)，然后转曲其中可见且未锁定的文字。";
-    else if (unlockAll) action = "将解锁全部图层与锁定对象(含锁定组)，不改动显示状态，然后转曲其中可见的文字。";
-    else action = "将只转曲本就可见且未锁定的文字，不改动图层与对象状态。";
-    // v11.104: 补一句"符号定义内的文字也会转曲" —— pfOutlineAll 会下钻符号定义源,
-    //   一次转曲影响该符号的所有实例, 与"删隐藏对象"完全同型的坑, 那处 v11.94 已补, 这里补上。
-    //   只在文档确实含符号时出现, 免得没符号的稿子多读一行无关信息。
-    var symN = 0;
-    try { symN = (LAST_SCAN && LAST_SCAN.symbols && LAST_SCAN.symbols.count) || 0; } catch (eSN0) {}
-    customConfirm(action +
-      (symN > 0 ? "\n符号定义内的文字也会一并转曲，影响该符号的所有实例。" : "") +
-      "\n此操作不可撤销，确定继续？", function () {
+    // v13.32: 按勾选组合把真实执行范围写准 —— 隐藏内容是临时显形、转完恢复隐藏；
+    //   解锁是保留解锁不恢复；符号内文字随文字一并处理；补充说明不混进 ①② 步骤序号。
+    var actionSteps = [], actionNotes = [];
+    if (unlockAll && showAll) {
+      actionSteps.push("解锁全部图层与锁定对象。");
+      actionSteps.push("转曲全部文字(含隐藏文字与符号内文字)。");
+      actionNotes.push("隐藏内容仅临时显示用于转曲，转完自动恢复隐藏；已解除的锁定保持解锁。");
+    } else if (showAll) {
+      actionSteps.push("临时显示全部隐藏图层与对象。");
+      actionSteps.push("转曲全部未锁定文字(含临时显示的文字与符号内文字)。");
+      actionNotes.push("锁定文字保持锁定并跳过；隐藏内容仅临时显示用于转曲，转完自动恢复隐藏。");
+    } else if (unlockAll) {
+      actionSteps.push("解锁全部图层与锁定对象。");
+      actionSteps.push("转曲全部可见文字(含符号内文字)。");
+      actionNotes.push("隐藏文字因未勾选「显示全部」而跳过；已解除的锁定保持解锁。");
+    } else {
+      actionSteps.push("转曲可见且未锁定的文字(含符号内文字)。");
+      actionNotes.push("隐藏文字与锁定文字跳过，图层与对象状态均不改动。");
+    }
+    var action = numSteps(actionSteps) + "\n" + actionNotes.join("\n");
+    var rInfo = outlineRiskInfo(showAll);
+    var doFontRisk = FONT_GUARD && (rInfo.missing > 0 || rInfo.hiddenMissing > 0 || rInfo.mixed > 0);
+    var doOverRisk = OVERFLOW_GUARD && (rInfo.overflow > 0 || rInfo.failed > 0);
+    var riskMsg = outlineRiskMsg(rInfo, doFontRisk, doOverRisk);
+    var hasRisk = riskMsg !== "";
+    var aiWarn = !docIsPdfNow() && AI_GUARD;
+    function runOutlineAction() {
       // v10.35: 执行前校验文档指纹, 防"确认框开着时切文档 → 改错文档"
       docGuard(function () {
         execAction("pfOutlineAll(" + showAll + ", " + unlockAll + ");", "转曲完成。");
       });
-    }, "确认转曲");
+    }
+    // v13.15: 命中的保护项全部关闭 → 保持原来的普通确认，无倒计时
+    if (!aiWarn && !hasRisk) {
+      customConfirm(action + "\n\n⚠ 此操作不可撤销，确定继续？", function () {
+        runOutlineAction();
+      }, "确认转曲");
+      // v13.25: 普通「确认转曲」也保留底部「转曲保护设置」入口，只是不带倒计时
+      modalGuardOpen();
+      return;
+    }
+    // v13.16: 非 PDF 原稿和字体风险统一成「转曲前确认」中的黄色条目，
+    //   「不是 PDF 文件」排在最上面(缺字体之前); 风险文案与动作说明整体收紧。
+    var parts = [];
+    if (aiWarn) {
+      var nmNow = docNameNow() || "当前文档";
+      // v13.33: 去掉备份原稿的建议句, 只保留原稿风险事实
+      parts.push("不是 PDF 文件: 当前打开的是 " + nmNow + "，转曲会直接修改原稿且不可撤销。");
+    }
+    if (hasRisk) parts.push(riskMsg);
+    var tail = aiWarn
+      ? "⚠ 确定仍要转曲？"
+      : "⚠ 此操作不可撤销，确定仍要转曲？";
+    var msg = parts.join("\n\n") + "\n\n" + action + "\n\n" + tail;
+    // v13.15: AI 原稿 / 缺字体 / 文本溢出任一保护命中 → 合并弹窗，统一 3 秒倒计时
+    customTimedConfirm(msg, runOutlineAction, "转曲前确认", GUARD_SEC, "仍要转曲");
   }
 
   // v12.75/v12.76: 卡「扩展」入口 —— 两键各传 scope, 探针报数量 → 确认框 → 文档指纹 → 执行
@@ -2962,20 +3657,19 @@
       if (!data || !data.ok) { showError((data && data.error) || "读取链接图信息失败。"); return; }
       var nAll = data.all || 0;
       var nHid = data.hidden || 0;
-      // v8.0: ① 如实说明范围 —— 嵌入走文档级"全部链接图"(**含隐藏对象**),与检查卡的可见口径不同,
-      //          旧文案只说"所有链接图片",用户看到的"链接图片 N 张"与实际嵌入数对不上;
-      //       ② v9.9: 矢量链接已不再栅格化(改走原生 embed) ⇒ 旧"会按 300dpi 栅格化为位图"
-      //          的预警一并删除。嵌入口径**跟随 Illustrator 上次用的导入选项**(psd/tif 走
-      //          photoshopFileOptions, 拼合为单个图像 ⇔ 将图层转换为对象),
-      //          所以只说明"跟随上次设置"即可, 不再逐类型承诺可编辑性 / 体积。
-      //          ⚠ 这里写 Illustrator 而非"AI": 同一句里 AI 还代表 .ai 格式, 会歧义。
-      var scope = nAll > 0
-        ? ("将嵌入文档中全部 " + nAll + " 张链接图" +
-           (nHid > 0 ? "(其中 " + nHid + " 张为隐藏对象)" : "") + "。")
-      : "文档中没有链接图，执行不会有任何改动。";
-      customConfirm(scope +
-        "\nPSD / TIF / PDF / .ai 均跟随你在 Illustrator 里上次「嵌入」的导入选项。" +
-        "\n此操作不可撤销，确定继续？", function () {
+      // v13.32: 文档里一张链接图都没有时不再弹确认框让人空点一次「确定」，直接底部轻提示
+      if (nAll === 0) { showNotice("文档中没有链接图，无需嵌入。"); return; }
+      // v8.0: 如实说明范围 —— 嵌入走文档级"全部链接图"(**含隐藏对象**),与检查卡的可见口径不同。
+      //   嵌入口径跟随 Illustrator 上次用的导入选项，不逐类型承诺可编辑性 / 体积。
+      //   这里写 Illustrator 而非"AI": 同一句里 AI 还代表 .ai 格式, 会歧义。
+      var scope = "将嵌入文档中全部 " + nAll + " 张链接图" +
+        (nHid > 0 ? "(其中 " + nHid + " 张为隐藏对象)。" : "。");
+      var embedMsg = numSteps([
+        scope,
+        "PSD / TIF / PDF / .ai 均跟随你在 Illustrator 里上次「嵌入」的导入选项。",
+        "嵌入后会直接修改文档，此操作不可撤销。"
+      ]) + "\n\n确定继续？";
+      customConfirm(embedMsg, function () {
         // v10.35: 同上 —— 嵌入列表是按"点嵌入时的文档"取的, 确认期间切了文档必须拦。
         docGuard(function () {
           execAction("pfEmbedAll();", "嵌入完成。");
@@ -2989,11 +3683,12 @@
   //     不写死。要统一成"不可撤销"随时说。
   function onOvpClear() {
     var uAll = CHK_OVP_UNLOCK;
-    customConfirm("将关闭文档中全部叠印(文字与图形、填充与描边)。" +
-      (uAll ? "\n已勾选「解锁全部」：会先解锁全部图层与锁定对象(含锁定组)，其叠印一并清除。"
-          : "\n未勾选「解锁全部」：锁定或隐藏的对象会跳过，其状态一律不改动。") +
-      "\n隐藏对象与图层不参与叠印检查，本操作也不会改动它们。" +
-      "\n此操作会直接修改文档，确定继续？", function () {
+    var steps = [
+      "将关闭文档中全部叠印(文字与图形、填充与描边)。",
+      uAll ? "已勾选「解锁全部」：会先解锁全部图层与锁定对象(含锁定组)，其叠印一并清除。"
+           : "未勾选「解锁全部」：锁定或隐藏的对象会跳过，其状态一律不改动。"
+    ];
+    customConfirm(numSteps(steps) + "\n\n此操作会直接修改文档，确定继续？", function () {
       // v10.35: 同上
       docGuard(function () {
         execAction("pfClearOverprint(" + uAll + ");", "清除叠印完成。");
@@ -3034,11 +3729,12 @@
     if (doW) calls.push("pfClearWhiteOverprint(" + uT + ");");
     if (doK) calls.push("pfAddK100Overprint(" + (doW ? false : uT) + ");");
     if (!calls.length) { showNotice("请先勾选要执行的规则(清除需处理叠印、单黑加叠印)。"); return; }
-    customConfirm("将按勾选依次执行：\n" +
-      (doW ? "· 清除需处理叠印(纯白 + 彩色)\n" : "") +
-      (doK ? "· 为单黑(C0 M0 Y0 K100)对象新增叠印\n" : "") +
-      (uT ? "· 执行前先解锁全部图层与锁定对象\n" : "") +
-      "此操作会直接修改文档，确定继续？", function () {
+    var ruleSteps = [];
+    if (doW) ruleSteps.push("清除需处理叠印(纯白 + 彩色)。");
+    if (doK) ruleSteps.push("为单黑(C0 M0 Y0 K100)对象新增叠印。");
+    if (uT) ruleSteps.push("执行前先解锁全部图层与锁定对象。");
+    customConfirm("将按勾选依次执行：\n" + numSteps(ruleSteps) +
+      "\n\n此操作会直接修改文档，确定继续？", function () {
       // v10.35: 同上
       docGuard(function () {
         execActionMulti(calls, "叠印规则执行完成。");
@@ -3052,13 +3748,15 @@
   //     (pfRichBlackChk)算"改了 N 处", 避免"报 5 改 3"。
   function onRbToK100() {
     var uT = $("chkRbUnlock") ? $("chkRbUnlock").checked : CHK_RB_UNLOCK;
-    customConfirm("将把四色黑(C+M+Y+K 之和 ≥ " + thv("rbSum") + "%)转为单黑：\n" +
-      "· 填充/描边改为 C0 M0 Y0 K100\n" +
-      "· 只改颜色，叠印状态不动(要加/清叠印请用上面的叠印卡)\n" +
-      "· 文字填充与文字描边都算；专色、RGB、渐变、图案一律不动\n" +
-      (uT ? "· 执行前先解锁全部图层与锁定对象\n"
-        : "· 隐藏/锁定对象跳过；勾选「解锁全部」可一并处理\n") +
-      "此操作会直接修改文档，确定继续？", function () {
+    var rbSteps = [
+      "将把四色黑(C+M+Y+K 之和 ≥ " + thv("rbSum") + "%)转为单黑。",
+      "填充 / 描边改为 C0 M0 Y0 K100。",
+      "只改颜色，叠印状态不动。",
+      "文字填充与文字描边都算；专色、RGB、渐变、图案不动。",
+      uT ? "执行前先解锁全部图层与锁定对象。"
+         : "隐藏 / 锁定对象跳过；勾选「解锁全部」可一并处理。"
+    ];
+    customConfirm(numSteps(rbSteps) + "\n\n此操作会直接修改文档，确定继续？", function () {
       docGuard(function () {
         execAction("pfRichBlackToK100(" + (uT ? "true" : "false") + ");", "四色黑转单黑完成。");
       });
@@ -3073,10 +3771,12 @@
     //   删掉里面的隐藏对象(卡② 的隐藏计数本来就含这部分, 不删就会"报 N 删 M")。
     var nHidDel = 0;
     try { nHidDel = (LAST_SCAN && LAST_SCAN.hidden && LAST_SCAN.hidden.itemCount) || 0; } catch (eHN) {}
-    customConfirm("将删除可见图层内的" + (nHidDel > 0 ? nHidDel + " 个" : "") + "隐藏对象(隐藏组、单独隐藏的对象)。\n" +
-      "隐藏图层及其中的对象一律保留，不会被删除。\n" +
-      "若隐藏对象位于符号定义内，删除会同时影响该符号的所有实例。\n" +
-      "此操作不可撤销，确定继续？", function () {
+    var delSteps = [
+      "将删除可见图层内的" + (nHidDel > 0 ? nHidDel + " 个" : "") + "隐藏对象(隐藏组、单独隐藏的对象)。",
+      "隐藏图层及其中的对象一律保留，不会被删除。",
+      "若隐藏对象位于符号定义内，删除会同时影响该符号的所有实例。"
+    ];
+    customConfirm(numSteps(delSteps) + "\n\n⚠ 此操作不可撤销，确定继续？", function () {
       // v10.35: 同上 —— 删除是最不可逆的一步
       docGuard(function () {
         execAction("pfDeleteHidden();", "删除完成。");
@@ -3098,9 +3798,10 @@
     if (s1) who.push("游离点" + (clN("stray") > 0 ? " " + clN("stray") + " 个" : ""));
     if (s2) who.push("未上色对象" + (clN("unpainted") > 0 ? " " + clN("unpainted") + " 个" : ""));
     if (s3) who.push("空文本" + (clN("emptyText") > 0 ? " " + clN("emptyText") + " 个" : ""));
-    customConfirm("将清理：" + who.join("、") + "。\n" +
-      "含隐藏与锁定的对象，全部一并清理。\n" +
-      "此操作不可撤销，确定继续？", function () {
+    var cleanSteps = [];
+    for (var ci = 0; ci < who.length; ci++) cleanSteps.push(who[ci] + "。");
+    customConfirm("将清理以下内容：\n" + numSteps(cleanSteps) +
+      "\n\n含隐藏与锁定的对象，全部一并清理。\n⚠ 此操作不可撤销，确定继续？", function () {
       docGuard(function () {
         execAction("pfCleanup(" + (s1 ? 1 : 0) + "," + (s2 ? 1 : 0) + "," + (s3 ? 1 : 0) + ");",
           "清理完成。");
@@ -3182,13 +3883,14 @@
       nGd = (LAST_SCAN && LAST_SCAN.gradient && LAST_SCAN.gradient.unused) || 0;
       nPt = (LAST_SCAN && LAST_SCAN.pattern && LAST_SCAN.pattern.unused) || 0;
     } catch (eUC) {}
+    // v13.32: 清理项统一用 · 子项并保留悬挂缩进，后面的保留说明与判定范围作为说明行不挂序号
     customConfirm("将删除文档中没有任何对象在使用的资产：\n" +
-      "· 色板 " + nSw + " 个：保留系统四项(无、套版色、黑、白)与所有在用颜色；\n" +
-      "· 渐变 " + nGd + " 个：删除未被任何对象引用的渐变；\n" +
-      "· 图案 " + nPt + " 个：删除未被任何对象引用的图案。\n" +
+      "· 色板 " + nSw + " 个：保留系统四项(无、套版色、黑、白)与在用颜色。\n" +
+      "· 渐变 " + nGd + " 个：删除未被引用的渐变。\n" +
+      "· 图案 " + nPt + " 个：删除未被引用的图案。\n\n" +
       "颜色组不会被删除(避免误删组内色板)。\n" +
-      "判定范围含隐藏与锁定对象、组与复合路径、文字字符色。\n" +
-      "此操作不可撤销，确定继续？", function () {
+      "判定范围含隐藏与锁定对象、组与复合路径、文字字符色。\n\n" +
+      "⚠ 此操作不可撤销，确定继续？", function () {
       // v10.39: 补 docGuard —— 原先漏了这一处(v10.35 #1 的六入口名单没算上它)。
       //   确认框开着时切文档 → 点确定 → pfClearUnusedSwatches() 改的是切过去那份, 与 #1 同类事故。
       docGuard(function () {
@@ -3221,16 +3923,19 @@
       if (st0) leftN = ((st0.spot || 0) - (st0.spotDone || 0)) +
                         ((st0.cmykAdj || 0) - (st0.cmykAdjDone || 0));
     } catch (eST0) { leftN = 0; }
-    customConfirm((leftN > 0
-        ? "将在 " + leftN + " 个对象上加同色描边 + 描边叠印：\n"
-      : "将自动选中「需加描边的专色 + 贴着专色的四色」，并给它们加同色描边 + 描边叠印：\n") +
-      "· 描边宽 " + w + "mm(" +
+    var trapHead = leftN > 0
+      ? "将在 " + leftN + " 个对象上加同色描边 + 描边叠印：\n"
+      : "将自动选中「需加描边的专色 + 贴着专色的四色」，并给它们加同色描边 + 描边叠印：\n";
+    var trapSteps = [
+      "描边宽 " + w + "mm(" +
         (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩(因此这一处的陷印不成立)"
-                         : "居中：外扩 " + half + "mm、内缩 " + half + "mm") + ")\n" +
-      "· 只贴白/空白的专色、白色块、纯四色、渐变图案、文字一律不动\n" +
-      "· 已有描边的对象不动(换了对齐方式也只对新建的生效)\n" +
-      "· 锁定 / 隐藏的对象跳过\n" +
-      "此操作会直接修改文档，确定继续？", function () {
+                         : "居中：外扩 " + half + "mm、内缩 " + half + "mm") + ")。",
+      "只贴白 / 空白的专色、白色块、纯四色、渐变图案、文字一律不动。",
+      "已有描边的对象不动(换了对齐方式也只对新建的生效)。",
+      "锁定 / 隐藏的对象跳过。"
+    ];
+    customConfirm(trapHead + numSteps(trapSteps) +
+      "\n\n此操作会直接修改文档，确定继续？", function () {
       // 与其它动作入口同款 —— 确认框开着时切了文档, 确定后不许改到另一份
       docGuard(function () {
         execActionMulti([
@@ -3252,12 +3957,15 @@
     var w = trapWidth();
     var al = trapAlign();
     var half = Math.round(w * 50) / 100;
+    var trapSelSteps = [
+      "已有描边的对象：只开启描边叠印，颜色 / 宽度 / 对齐都不改。",
+      "没有描边的对象：按填充同色新建一条描边，宽 " + w + "mm(" +
+        (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩" : "居中：外扩 " + half + "mm") +
+        ")，并开启描边叠印。",
+      "以下对象跳过：无填充、白色、渐变图案、单黑、文字、锁定隐藏。"
+    ];
     customConfirm("将对当前选中的路径加描边叠印：\n" +
-      "· 已有描边的：只开描边叠印(颜色 / 宽度 / 对齐一个字都不改)\n" +
-      "· 没有描边的：按填充同色新建一条，宽 " + w + "mm(" +
-        (al === "inside" ? "内描边：整圈压在内侧，外侧不外扩" : "居中：外扩 " + half + "mm") + ") + 描边叠印\n" +
-      "· 无填充、白色、渐变图案、单黑、文字、锁定隐藏一律跳过\n" +
-      "此操作会直接修改文档，确定继续？", function () {
+      numSteps(trapSelSteps) + "\n\n此操作会直接修改文档，确定继续？", function () {
       docGuard(function () {
         execAction("pfSpotTrapSel(" + w + ", '" + al + "');", "描边叠印完成。");
       });
@@ -3618,14 +4326,16 @@
 
   function onSnapBuild(hasOld) {
     var op = snapOp();
+    var snapSteps = [
+      "复制当前画板上的可见对象 → 栅格化 300ppi(透明底)。",
+      "图层置最顶层、锁定、不打印；透明度 " + op + "%。",
+      "原稿不动、位置不变；这一层不参与任何检查统计。"
+    ];
     var msg = (hasOld
       ? "将删除现有的「对照-处理前(请勿编辑)」图层，再按当前画板重新生成：\n"
     : "将在文档里新建「对照-处理前(请勿编辑)」图层：\n") +
-      "· 复制当前画板上的可见对象 → 栅格化 300ppi(透明底)\n" +
-      "· 图层置最顶层、锁定、不打印；透明度 " + op + "%\n" +
-      "· 原稿不动、位置不变；这一层不参与任何检查统计\n" +
-      (hasOld ? "⚠ 旧的那张处理前图会被删掉，无法恢复。\n" : "") +
-      "确定继续？";
+      numSteps(snapSteps) +
+      (hasOld ? "\n\n⚠ 旧的那张处理前图会被删掉，无法恢复。\n确定继续？" : "\n\n确定继续？");
     customConfirm(msg, function () {
       docGuard(function () {
         execAction("pfSnapBuild(" + op + ");", hasOld ? "对照层已重建。" : "对照层已建立。");
@@ -3725,13 +4435,14 @@
         try { window.open(repoUrl, "_blank"); } catch (eOpen2) {}
       });
     }
-    // v12.91: 刷新面板(设置齿轮左边那颗) —— 口径同「一键刀线」的刷新: 带时间戳重载 index.html,
+    // v13.06: 刷新面板从顶栏移入设置左列底部 —— 口径不变: 带时间戳重载 index.html,
     //   读取磁盘上最新的脚本与样式。忙碌中不让点(重载会把正在跑的扫描/动作回调一起丢掉)。
+    //   提示改走弹层标题右侧的 setTipShow(弹层遮罩会盖住底部 .notice)。
     //   ⚠ 加 _r 参数之前先把上一次的 _r 清掉, 免得多刷几次 URL 越拖越长。
-    var rfBtn = $("btnRefresh");
+    var rfBtn = $("setRefresh");
     if (rfBtn) rfBtn.addEventListener("click", function () {
-      if (scanBusy) { showNotice("正在检查中，请稍候再试。"); return; }
-      if (actionBusy) { showNotice("上一个操作还在执行，请稍候再试。"); return; }
+      if (scanBusy) { setTipShow("正在检查中，请稍候再试。", false); return; }
+      if (actionBusy) { setTipShow("上一个操作还在执行，请稍候再试。", false); return; }
       // v12.93: 旧正则在 URL 带别的查询串时会留下 "?&"(如 ?_r=1&a=2 → ?&a=2)。
       //   改用 URL/URLSearchParams 删旧 _r 再写新的(纯参数操作), 老引擎没有 URL 时退回正则。
       var rfUrl = "";
@@ -3746,6 +4457,20 @@
         rfUrl += (rfUrl.indexOf("?") >= 0 ? "&" : "?") + "_r=" + Date.now();
       }
       location.replace(rfUrl);
+    });
+    var svBtn = $("btnSave");
+    if (svBtn) svBtn.addEventListener("click", function () { openSaveDlg(); });
+    // v13.11: 保存弹窗底部的确认 / 取消(点遮罩等同取消)
+    var saveMask = $("saveMask");
+    if (saveMask) saveMask.addEventListener("click", function (e) {
+      if (e.target === saveMask) closeSaveDlg(false);
+    });
+    var saveCancel = $("saveCancel");
+    if (saveCancel) saveCancel.addEventListener("click", function () { closeSaveDlg(false); });
+    var saveOk = $("saveOk");
+    if (saveOk) saveOk.addEventListener("click", function () {
+      closeSaveDlg(true);
+      onSavePdf();
     });
     // v11.33: **只有按按钮才扫描**。去掉两处自动扫描:
     //   ① 打开面板时的自动首扫 `if (inCEP()) run();` —— 面板一开就白付一次全量扫描;

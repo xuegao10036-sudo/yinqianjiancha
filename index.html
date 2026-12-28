@@ -5,17 +5,15 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate"/>
   <meta http-equiv="Pragma" content="no-cache"/>
   <title>印前检查-雪糕</title>
-  <link rel="stylesheet" href="./css/style.css?v=20261223c"/>
+  <link rel="stylesheet" href="./css/style.css?v=20261228z8"/>
 </head>
 <body>
   <header class="topbar">
-    <div class="title"><span class="tname">印前检查-雪糕</span><span class="ver">v13.02</span></div>
+    <div class="title"><span class="tname">印前检查-雪糕</span><span class="ver">v13.35</span></div>
     <!-- v10.0: 设置齿轮(卡片开关收进弹层, 不再常驻一行) -->
     <span class="top-actions">
-      <!-- v12.91: 刷新按钮(齿轮左边, 与齿轮同款 40×40 图标键) —— 重新加载面板读取磁盘最新文件, 同「一键刀线」的刷新 -->
-      <!-- v12.92: 图标照搬 chajian 插件顶栏那颗刷新(17px + 0.8 描边加粗, 16px 细线偏轻);
-           位置再往右收 15px 贴紧齿轮(见 style.css #btnRefresh) -->
-      <button id="btnRefresh" class="btn-gear" title="刷新面板" aria-label="刷新面板"><svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round"/></svg></button>
+      <!-- v13.34: 保存 PDF(另存为 原文件名 转曲N.pdf / 未转曲N.pdf，可选 AI 同目录或桌面，不改原文件; 选项在保存弹窗里) -->
+      <button id="btnSave" class="btn-gear" title="保存 PDF(另存为原文件名 转曲N.pdf 或 未转曲N.pdf，自动递增编号，可选 AI 同目录或桌面，不改原文件)" aria-label="保存 PDF"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z" fill="currentColor"/></svg></button>
       <button id="btnSet" class="btn-gear" title="设置" aria-label="设置"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.72 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.62-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg></button>
       <!-- v10.41: 顶栏「全部清理」按钮(btnAll, v10.12 引入)已移除 ——
            核心想法是"点一遍各卡的红色按钮", 索性去掉这枚聚合入口;
@@ -37,6 +35,18 @@
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="modal-title" id="modalTitle">提示</div>
       <div class="modal-msg" id="modalMsg"></div>
+      <!-- v13.21: 转曲保护设置收进确认框内折叠面板，默认收起 -->
+      <div class="modal-guard hidden" id="modalGuard">
+        <button type="button" class="modal-guard-toggle" id="modalGuardToggle" aria-expanded="false" aria-controls="modalGuardBody" title="展开后可设置转曲保护提醒，修改在下次弹窗生效">
+          <span class="modal-guard-lb"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19.14 12.94a7.07 7.07 0 0 0 .06-.94 7.07 7.07 0 0 0-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.72 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.62-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.3.6.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.22.08.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/></svg><span>转曲保护设置</span></span>
+          <span class="modal-guard-tip"><span id="modalGuardTip">展开设置</span><svg class="modal-guard-chev" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z" fill="currentColor"/></svg></span>
+        </button>
+        <div class="modal-guard-body hidden" id="modalGuardBody">
+          <label class="modal-guard-row" id="modalGuardAiRow" title="打开的不是 PDF 原稿时，先弹出提醒并倒计时"><input type="checkbox" id="modalGuardAi"><span>AI 原稿转曲前提醒</span><span class="modal-guard-sub hidden" id="modalGuardAiSub">仅一键转曲生效</span></label>
+          <label class="modal-guard-row" title="检测到缺字体时，先弹出提醒并倒计时"><input type="checkbox" id="modalGuardFont"><span>缺字体提醒</span></label>
+          <label class="modal-guard-row" title="检测到文本溢出或未查全时，先弹出提醒并倒计时"><input type="checkbox" id="modalGuardOver"><span>文本溢出提醒</span></label>
+        </div>
+      </div>
       <div class="modal-btns">
         <button class="modal-btn modal-cancel" id="modalCancel">取消</button>
         <button class="modal-btn modal-ok" id="modalOk">确定</button>
@@ -44,21 +54,53 @@
     </div>
   </div>
 
+  <!-- v13.11: 保存 PDF 弹窗 —— 点顶栏保存键先弹本窗（原设置里的保存选项整块挪到这里），
+       勾选项与 PDF 预设改完点「确认」才保存，点「取消」/遮罩放弃本次改动 -->
+  <div id="saveMask" class="modal-mask hidden">
+    <div class="modal save-modal" role="dialog" aria-modal="true" aria-labelledby="saveTitle">
+      <div class="modal-title" id="saveTitle">保存 PDF</div>
+      <div class="set-save" id="setSave"></div>
+      <div class="modal-btns save-btns">
+        <button class="modal-btn modal-cancel" id="saveCancel">取消</button>
+        <button class="modal-btn modal-ok" id="saveOk">确认</button>
+      </div>
+    </div>
+  </div>
+
   <!-- v10.0: 设置弹层 —— 卡片开关(勾选行由 main.js 按真实卡序生成, 避免卡片名两处维护) -->
+  <!-- v13.04: 改为参考「设置面板」的左右两栏：左列是分区简介与切换，右列显示当前分区的具体设置 -->
   <div id="setMask" class="modal-mask hidden">
-    <div class="modal set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <div class="modal set-modal set-split" role="dialog" aria-modal="true" aria-labelledby="setTitle">
       <div class="modal-title" id="setTitle">设置<span class="set-tip" id="setTip" aria-live="polite"></span></div>
-      <!-- v10.1: 卡片开关 + 拖动排序(勾选行与阈值行均由 main.js 生成) -->
-      <!-- v12.41: 标题下那行 set-sub 说明已删 ——
-           下面三段(开关 / 顺序 / 叠印版本)本身就是小标题, 那行只是在标题下重复一遍。 -->
-      <div class="set-list" id="setList"></div>
-      <div class="set-th" id="setTh"></div>
+      <div class="set-wrap">
+        <nav class="set-nav" id="setNav" role="tablist" aria-label="设置分区">
+          <button type="button" class="set-tab on" data-set-tab="cards" role="tab" aria-selected="true">
+            <span class="set-tab-t">开关顺序</span>
+          </button>
+          <button type="button" class="set-tab" data-set-tab="th" role="tab" aria-selected="false">
+            <span class="set-tab-t">阈值设置</span>
+          </button>
+          <button type="button" class="set-refresh" id="setRefresh" title="重新加载面板，读取磁盘上最新的脚本与样式(未确认的设置改动会丢弃)"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 7.75 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor" stroke="currentColor" stroke-width="0.8" stroke-linejoin="round"/></svg><span>刷新</span></button>
+        </nav>
+        <div class="set-panes">
+          <section class="set-pane" data-set-pane="cards" role="tabpanel">
+            <div class="set-pane-hd">开关顺序</div>
+            <!-- v10.1: 卡片开关 + 拖动排序(勾选行与阈值行均由 main.js 生成) -->
+            <div class="set-list" id="setList"></div>
+          </section>
+          <section class="set-pane hidden" data-set-pane="th" role="tabpanel">
+            <div class="set-pane-hd">阈值设置</div>
+            <div class="set-th" id="setTh"></div>
+          </section>
+        </div>
+      </div>
       <!-- v10.1: 确认(落盘草稿) / 重置默认(开关+顺序+阈值) / 关闭(丢弃未确认的改动)
            v10.2: 「重置默认」改成**点下即重置**(去掉确认弹窗), 那句提醒挪到 title 悬停提示
            v10.37: 设置弹层改**整体草稿式** —— 开关/顺序/叠印版本原先点下即落盘, 导致「关闭」
-                   关掉后改动照样生效(反馈)。现四项统一: 「确认」落盘 / 「关闭」整体回滚。 -->
+                   关掉后改动照样生效(反馈)。现多项统一: 「确认」落盘 / 「关闭」整体回滚。
+           v13.11: 保存选项移出本弹层，改到点顶栏保存键弹出的「保存 PDF」弹窗里。 -->
       <div class="modal-btns">
-        <button class="modal-btn modal-reset" id="setReset" title="立即把卡片开关、卡片顺序、判定阈值全部恢复为默认值(不含叠印版本，那一项要自己切)">重置默认</button>
+        <button class="modal-btn modal-reset" id="setReset" title="立即把卡片开关、卡片顺序与判定阈值全部恢复为默认值(不含叠印版本，那一项要自己切)">重置默认</button>
         <span class="set-gap"></span>
         <button class="modal-btn modal-cancel" id="setClose" title="放弃本次未确认的修改并关闭">关闭</button>
         <button class="modal-btn modal-ok" id="setOk">确认</button>
@@ -66,6 +108,6 @@
     </div>
   </div>
 
-  <script src="./js/main.js?v=20261223c"></script>
+  <script src="./js/main.js?v=20261228z8"></script>
 </body>
 </html>

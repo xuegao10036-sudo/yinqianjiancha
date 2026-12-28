@@ -51,7 +51,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号：随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "13.02";
+var PF_BUILD = "13.35";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -743,7 +743,7 @@ pfEnsureFonts(); // 脚本加载时探测首表
 // (AI 为文档缺失字体临时挂的假条目,见 ph 标记),都算缺失。
 // v8.5: 按需探测模式下先确保该名字已探测(探测内部含"查不到 ⇒ 全表兜底仲裁")。
 function pfIsFontMissing(n) {
-  if (!n || n === "(混合字体)") return false;
+  if (!n) return false;
   var meta = __pfSysFonts[n];
   if (__pfProbeOn && !meta) { if (pfProbeFont(n)) meta = __pfSysFonts[n]; }
   if (!meta) return true;
@@ -1138,7 +1138,7 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     //   ③ 每类对象独立扫描配额(underQuota),大文档统计不再偏科。
 
     // ---------- 字体 + 油墨 数据结构 ----------
-    var fonts = { totalText: 0, outlined: false, names: [], truncated: false, missingFonts: [], mixedFonts: 0 };
+    var fonts = { totalText: 0, outlined: false, names: [], truncated: false, missingFonts: [], mixedFonts: 0, unreadableFonts: 0 };
     // v5.15: 极小字号(<6pt)统计,样本带文字内容
     // v10.2: 只剩一档 —— <TINY_PT 即计入(标红)
     var tiny = { count: 0, samples: [] };
@@ -1630,7 +1630,14 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
         if (!skipBleed) bleedOf(it, false); // v5.25 出血先于配额;v10.0 剪枝子树跳过出血
         // v4.8: 配额检查前置,totalText 只统计实际扫描数(原在配额前++,超限仍虚增)
         if (!underQuota("text")) { fonts.truncated = true; black.overprint.truncated = true; overset.truncated = true; return; } // v12.29: 溢出同步挂截断
-        if (CK.ft) fonts.totalText++; // v10.0: 卡③关 ⇒ 不计文本总数
+        // v13.28: 空文本框(contents 长度为 0)不是未转曲文字，不参与缺字/混合字体/极小字号等字体统计；
+        //   旧实现读取 characterAttributes 会抛 Illegal Argument，被误计为「混合字体」。
+        var fiTx = null;
+        if (CK.ft) {
+          fiTx = pfTfFontInfo(it);
+          if (fiTx.empty) return;
+          fonts.totalText++; // v10.0: 卡③关 ⇒ 不计文本总数
+        }
         // v8.5: characterAttributes 只解析一次 —— 原实现每步都重新解析
         //   textRange.characterAttributes(字体名 / 字号 / 填充色给油墨 / 填充色给极浅 / 叠印 共 5 遍),
         //   同一帧要付 5 次链解析的跨桥成本;现在一次取回 ca 全程复用。
@@ -1647,17 +1654,16 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
           return snip;
         }
         if (CK.ft) {
-          var fn = "";
-          try { fn = ca.textFont.name; }
-          catch (e3) {
-            // v8.8: 混合字体帧(或字体名读不出)无法判缺。旧实现在这里整帧放行、一声不响，
-            //   而"一帧里已装字体 + 缺失字体混排"是最常见的真实漏报场景 ⇒ 至少计数上报。
-            fn = "(混合字体)";
-            fonts.mixedFonts++;
+          // v13.35: 混合字体帧把用到的每个真实字体名都收进 fonts.names 参与缺字检测(不再塞假名「混合字体」)，
+          //   并按每个真实字体名各建一次定位桶，缺字体定位也能找到中英混排帧。
+          if (fiTx && fiTx.unreadable) fonts.unreadableFonts++;
+          var fiNames = (fiTx && fiTx.names) ? fiTx.names : (fiTx && fiTx.name ? [fiTx.name] : []);
+          for (var fni = 0; fni < fiNames.length; fni++) {
+            var fn = fiNames[fni];
+            if (!fn) continue;
+            if (!seen[fn]) { seen[fn] = true; fonts.names.push(fn); }
+            if (PF_LOC_SCAN) { try { pfLocC3Name(fn, it); } catch (eC3n) {} }
           }
-          if (fn && !seen[fn]) { seen[fn] = true; fonts.names.push(fn); }
-          // v12.74: 按字体名给帧建桶（缺失字体末尾才判得出，这里只记引用）
-          if (PF_LOC_SCAN && fn && fn !== "(混合字体)") { try { pfLocC3Name(fn, it); } catch (eC3n) {} }
           // v5.15: 极小字号检测(混合字号帧读 size 会抛异常,跳过不误报)
           try {
             var fsz = ca.size;
@@ -2005,7 +2011,10 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
     // 树遍历跳过隐藏子树(提速优化),隐藏文字因此不进 totalText/缺失检测;
     // 这里用 doc.textFrames 文档级全集(含隐藏层/隐藏对象/锁定,符号内文字不在
     // 其中)单独补一遍：隐藏帧计数,字体名并入涉及字体与缺失检测。
-    var hiddenText = { count: 0, missingCount: 0, truncated: false, cap: PF_TH_DEF.htCap };
+    var hiddenText = { count: 0, missingCount: 0, mixed: 0, unreadable: 0, truncated: false, cap: PF_TH_DEF.htCap };
+    // v13.24: 记录仅可见文字里出现的字体名，供一键转曲未勾「显示全部」时区分隐藏来源缺字。
+    var __visFontMap = {};
+    for (var vfN = 0; vfN < fonts.names.length; vfN++) __visFontMap[fonts.names[vfN]] = true;
     // v8.1: 前置门控 —— 主遍历只要遇到过一个隐藏节点(隐藏图层/隐藏组/隐藏对象),
     //   才可能存在"隐藏文字";一个都没遇到时隐藏文字必然为 0,于是这次"文档级 textFrames
     //   全量扫描(封顶 500 帧,每帧还都要沿 parent 链判可见性)"可以整段跳过。
@@ -2024,14 +2033,16 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
             if (blkH && blkH.hidden) visH = false;
           } catch (eBkH) {}
           if (visH) continue;
+          var fiH = pfTfFontInfo(tfH);
+          if (fiH.empty) continue;
           hiddenText.count++;
-          var fnH = "";
-          try { fnH = tfH.textRange.characterAttributes.textFont.name; } catch (eFnH) { fnH = ""; }
-          if (fnH && fnH !== "(混合字体)") {
+          if (fiH.unreadable) hiddenText.unreadable++;
+          var hNames = fiH.names || (fiH.name ? [fiH.name] : []);
+          for (var hni = 0; hni < hNames.length; hni++) {
+            var fnH = hNames[hni];
+            if (!fnH) continue;
             if (!seen[fnH]) { seen[fnH] = true; fonts.names.push(fnH); }
-            // v11.21(外审 #11): 补门控 —— 字体表整体不可用时 pfIsFontMissing 对任何名字
-            //   都会 return true(表里没有 ⇒ 判缺失), 隐藏文字这一路原先没门控, 会造成
-            //   「缺字体 N 个」但清单空白(主检测那段是门控跳过、不给结论)。现与主检测同口径。
+            // 门控与主检测一致：字体表整体不可用时 pfIsFontMissing 对任何名字都返回 true
             if ((__pfProbeOn || __pfSysFontsReady) && pfIsFontMissing(fnH)) hiddenText.missingCount++;
           }
         }
@@ -2048,11 +2059,18 @@ function runPreflight(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11) {
       if (__pfProbeOn || (typeof __pfSysFontsReady !== "undefined" && __pfSysFontsReady)) {
         for (var mfi = 0; mfi < fonts.names.length; mfi++) {
           var n = fonts.names[mfi];
-          if (n && n !== "(混合字体)" && pfIsFontMissing(n)) missMap[n] = true;
+          if (n && pfIsFontMissing(n)) missMap[n] = true;
         }
       }
       for (var mk in missMap) fonts.missingFonts.push(mk);
       fonts.missingFonts.sort(); // v5.6/B4: 固定字母序,同一文档每次检查列表顺序一致
+      // v13.24: 另给一份「仅可见文字来源」的缺字体清单，供转曲前确认区分隐藏文字缺字。
+      var __visMissList = [];
+      for (var vmfi = 0; vmfi < fonts.missingFonts.length; vmfi++) {
+        var vmfn = fonts.missingFonts[vmfi];
+        if (__visFontMap[vmfn]) __visMissList.push(vmfn);
+      }
+      fonts.visibleMissingFonts = __visMissList;
       // v12.74: 把"用了缺失字体"的帧倒进 ③ 的 miss 池 —— 名字来自同一张 missMap，与定位端同源。
       if (PF_LOC_SCAN) {
         var c3m = PF_LOC_SCAN.c3;
@@ -2729,10 +2747,13 @@ function pfClearUnusedGradPattern() {
     res.grad = gRes;
     res.patt = pRes;
     var parts = [];
-    parts.push("渐变：" + (gRes.removed > 0 ? "删除 " + gRes.removed + " 个(剩余 " + gRes.after + ")" : "无可删除(当前 " + gRes.after + " 个全部在用)")
-      + (gRes.failed > 0 ? "，失败 " + gRes.failed + " 个：" + gRes.failedNames.join("、") : ""));
-    parts.push("图案：" + (pRes.removed > 0 ? "删除 " + pRes.removed + " 个(剩余 " + pRes.after + ")" : "无可删除(当前 " + pRes.after + " 个全部在用)")
-      + (pRes.failed > 0 ? "，失败 " + pRes.failed + " 个：" + pRes.failedNames.join("、") : ""));
+    function gpPartMsg(lb, gr) {
+      var head = gr.removed > 0 ? "删除 " + gr.removed + " 个(剩余 " + gr.after + ")"
+        : (gr.failed > 0 ? "未删除(当前 " + gr.after + " 个)" : "无可删除(当前 " + gr.after + " 个全部在用)");
+      return lb + "：" + head + (gr.failed > 0 ? "，失败 " + gr.failed + " 个：" + gr.failedNames.join("、") : "");
+    }
+    parts.push(gpPartMsg("渐变", gRes));
+    parts.push(gpPartMsg("图案", pRes));
     res.message = parts.join("；") + "。";
   } catch (err) {
     res.ok = false;
@@ -2890,7 +2911,7 @@ function pfClearUnusedSwatches() {
     res.kept = kept;
     res.message = (removed.length > 0
       ? "已删除未使用色板 " + removed.length + " 个(剩余 " + after + " 个)"
-    : "未发现可删除的未使用色板(当前 " + after + " 个全部在用)") +
+    : (failed.length > 0 ? "未删除未使用色板(当前 " + after + " 个)" : "未发现可删除的未使用色板(当前 " + after + " 个全部在用)")) +
       (failed.length > 0 ? "，失败 " + failed.length + " 个：" + failed.join("、") + "。" : "。");
   } catch (err) {
     res.ok = false;
@@ -3205,6 +3226,7 @@ function pfOutlineAll(showAll, unlockAll) {
     //   snapHiddenLayers 覆盖, 这里只管对象/组一级)
     var restoreObjs = [];
     function pfOutlineOne(tf) {
+      var selfHiddenIdx = -1;   // v13.35: tf 自身被临时显形时在 restoreObjs 里的槽位(转曲后旧 tf 销毁，改挂新轮廓)
       var info = null;
       try { info = pfBlockInfo(tf); } catch (e1) {}
       // 按勾选状态逐层解除阻挡：对象→组→图层可能叠多层锁定/隐藏,
@@ -3216,12 +3238,20 @@ function pfOutlineAll(showAll, unlockAll) {
         if (info.reason === "locked") unlocked++;
         else {
           unhidden++;
-          try { if (info.node && info.node.typename !== "Layer") restoreObjs.push(info.node); } catch (eRO) {}
+          try { if (info.node && info.node.typename !== "Layer") {
+            restoreObjs.push(info.node);
+            if (info.node === tf) selfHiddenIdx = restoreObjs.length - 1;
+          } } catch (eRO) {}
         }
         try { info = pfBlockInfo(tf); } catch (e2) {}
       }
       if (info) { skipped++; return; }
-      try { tf.createOutline(); done++; } catch (e) { failed++; }
+      try {
+        var newOlItem = tf.createOutline();
+        // 对象自身被临时显形时，旧 tf 已随转曲销毁；把恢复隐藏挂到新轮廓上(无返回对象时退回原引用兼容旧模拟器)
+        if (selfHiddenIdx >= 0 && newOlItem) restoreObjs[selfHiddenIdx] = newOlItem;
+        done++;
+      } catch (e) { failed++; }
     }
     var tfs = doc.textFrames;
     for (var i = tfs.length - 1; i >= 0; i--) pfOutlineOne(tfs[i]);
@@ -3271,12 +3301,13 @@ function pfOutlineAll(showAll, unlockAll) {
     // v10.40: 复原可见性(临时显形结束) —— 先对象后图层(互不为祖先/后代, 顺序无关)
     //   ⚠ 本仓库零处使用 finally, 按现有风格(成对调用)实现, 不新引入 finally。
     //   ⚠ 两个数组都是 var 提升的函数级变量, 异常发生在赋值之前也能安全读到 undefined。
+    var visRestoreFail = 0;
     function pfRestoreVis() {
       var arr, i;
       arr = restoreObjs || [];
-      for (i = 0; i < arr.length; i++) { try { arr[i].hidden = true; } catch (eRq) {} }
+      for (i = 0; i < arr.length; i++) { try { arr[i].hidden = true; } catch (eRq) { visRestoreFail++; } }
       arr = hiddenLayers || [];
-      for (i = 0; i < arr.length; i++) { try { arr[i].visible = false; } catch (eRl) {} }
+      for (i = 0; i < arr.length; i++) { try { arr[i].visible = false; } catch (eRl) { visRestoreFail++; } }
     }
     pfRestoreVis();
 
@@ -3288,7 +3319,7 @@ function pfOutlineAll(showAll, unlockAll) {
     res.unhidden = unhidden;
     res.message = "已转曲 " + done + " 个文本框" +
       (unlocked > 0 ? "，解除锁定 " + unlocked + " 处" : "") +
-      (unhidden > 0 ? "，临时显示 " + unhidden + " 处(已复原可见性)" : "") +
+      (unhidden > 0 ? "，临时显示 " + unhidden + " 处" + (visRestoreFail > 0 ? "(" + visRestoreFail + " 处复原可见性失败，请手动隐藏)" : "(已复原可见性)") : "") +
       (skipped > 0 ? "，跳过 " + skipped + " 个(隐藏/锁定，未勾选对应选项)" : "") +
       (failed > 0 ? "，失败 " + failed + " 个" : "") + "。";
   } catch (err) {
@@ -3375,6 +3406,7 @@ function pfEmbedAll() {
     }
     res.ok = true;
     res.embedded = done;
+    res.failed = failed;
     res.failedNames = failedNames;
     res.message = "已嵌入 " + done + " 张链接图。" +
       (failed > 0 ? " 失败 " + failed + " 张:" + failedNames.join("、") + "。" : "");
@@ -4508,16 +4540,25 @@ function pfSpotTrap(strokeMM, align) {
     for (ck = 0; ck < spots.length; ck++) if (pfNearPeer(spots[ck], peers, PF_TRAP_TOL, spots[ck].it, col.items, peerIndex)) needSpot++;
 
     // 半自动 —— 必须有选中。无选中且文档里有"需陷印的专色" ⇒ 报错而不是改全篇。
-    var roots = [], useSel = false, fromPending = false;
-    if (PF_TRAP_PENDING && PF_TRAP_PENDING.length > 0 && PF_TRAP_DOC === doc) {
-      roots = PF_TRAP_PENDING; useSel = true; fromPending = true;
+    var roots = [], useSel = false, fromPending = false, pendingEmpty = false;
+    // v13.35: 一键模式交来空名单(相邻专色全有别色描边/全锁定时)也算一键流程，不退回用户旧选区、不报错
+    if (PF_TRAP_PENDING !== null && typeof PF_TRAP_PENDING.length === "number" && PF_TRAP_DOC === doc) {
+      if (PF_TRAP_PENDING.length > 0) { roots = PF_TRAP_PENDING; useSel = true; fromPending = true; }
+      else pendingEmpty = true;
     }
     // 一次性：不管走哪个分支都立刻清掉 —— 绝不让这一份名单漏到下一轮(可能已换文档)
     PF_TRAP_PENDING = null; PF_TRAP_DOC = null;
-    if (!fromPending) {
+    if (!fromPending && !pendingEmpty) {
       try {
         if (doc.selection && doc.selection.length > 0) { useSel = true; roots = doc.selection; }
       } catch (eSel) { useSel = false; }
+    }
+    if (!useSel && pendingEmpty) {
+      res.ok = true;
+      res.acted = 0; res.already = 0; res.locked = 0; res.failed = 0;
+      res.width = pfRound(swMM); res.align = al;
+      res.message = "本次没有可加描边叠印的对象(相关对象已有其他颜色描边，或被锁定/隐藏，已按规则跳过)。";
+      return pfReturn(res);
     }
     if (!useSel) {
       if (needSpot === 0) {
@@ -5999,8 +6040,9 @@ function pfLocate(n, sub) {
     res.hidden = hidN;
     res.layers = layerList;
 
+    // v13.35: 先清旧选中(即使本次没有可选对象也清，避免全锁定时残留旧选中误导用户)
+    try { doc.selection = null; } catch (e1) {}
     if (sel.length > 0) {
-      try { doc.selection = null; } catch (e1) {}
       try {
         doc.selection = sel;
       } catch (e2) {
@@ -6011,9 +6053,9 @@ function pfLocate(n, sub) {
         }
         res.sel = ok2;
       }
-      // CEP 面板拿到焦点时宿主不一定会重绘选中高亮, 强制刷一次
-      try { app.redraw(); } catch (e4) {}
     }
+    // CEP 面板拿到焦点时宿主不一定会重绘选中高亮, 强制刷一次
+    try { app.redraw(); } catch (e4) {}
     res.ok = true;
   } catch (err) {
     res.ok = false;
@@ -6507,6 +6549,495 @@ function pfSnapBuild(opacityPct) {
   } finally {
     if (doc && originalLayer) {
       try { doc.activeLayer = originalLayer; } catch (e3) {}
+    }
+  }
+  return pfReturn(res);
+}
+
+// ============================================================
+// v13.03: 保存 PDF 副本(顶栏保存键)
+//   流程：把磁盘上的原 AI 复制为同目录临时副本 → 打开副本 → 按需嵌入链接图
+//         → 按需转曲可见文字 → 套用 PDF 预设另存 → 关闭副本并删掉临时文件。
+//   原 AI 文档全程不动；有未保存修改时先要求保存，避免 PDF 与当前画面对不上。
+//   overwrite=false 且目标已存在时返回 needConfirm:true, 由面板确认后再带 true 重试。
+var PF_PDF_PRESET_DEF = "PDF1.4 平均300  灰度单色无";
+
+function pfPdfPresets() {
+  var res = { ok: false };
+  try {
+    var list = [], i, s = "";
+    try {
+      var raw = app.PDFPresetsList;
+      for (i = 0; i < raw.length; i++) {
+        s = String(raw[i]);
+        if (s) list.push(s);
+      }
+    } catch (eList) {}
+    res.ok = true;
+    res.list = list;
+    res.def = PF_PDF_PRESET_DEF;
+  } catch (e) {
+    res.ok = false;
+    res.error = "读取 PDF 预设列表失败：" + String(e);
+  }
+  return pfReturn(res);
+}
+
+// v13.24: 保存 PDF 的符号源文字检查 —— 与 pfOutlineAll 一样下钻符号定义源，同一符号只查一次
+function pfWalkSymTextFrames(container, depth, seenSrcs, fnTf) {
+  if (depth > 8) return;
+  var kids = null;
+  try { kids = container.pageItems; } catch (eW1) { return; }
+  if (!kids) return;
+  for (var i = 0; i < kids.length; i++) {
+    var it = kids[i], tn = "";
+    try { tn = it.typename; } catch (eW2) {}
+    if (tn === "TextFrame") {
+      fnTf(it);
+    } else if (tn === "GroupItem") {
+      pfWalkSymTextFrames(it, depth + 1, seenSrcs, fnTf);
+    } else if (tn === "SymbolItem") {
+      var src = null;
+      try { src = pfSymSource(it); } catch (eW3) {}
+      if (!src || !src.pageItems) continue;
+      var dupSrc = false;
+      for (var j = 0; j < seenSrcs.length; j++) {
+        if (seenSrcs[j] === src) { dupSrc = true; break; }
+      }
+      if (dupSrc) continue;
+      seenSrcs.push(src);
+      pfWalkSymTextFrames(src, depth + 1, seenSrcs, fnTf);
+    }
+  }
+}
+// v13.35: 读取文本框字体信息 —— 收集该框用到的全部真实字体名(names 去重)与首字体名(name)。
+//   跳过换行符 \r / \n(末尾段落标记常带默认字体，曾被误判成多字体混排)；
+//   正常中英混排不再当作异常跳过：names 里每个字体名都会参与缺字检查，字体齐全就不提醒；
+//   只有字体名真读不出来(unreadable)才标 unreadable，提示「缺字体未查全」由人工确认。
+//   ⚠ 本函数须保持自包含(回归脚本按区间抽取单函数运行)。
+function pfTfFontInfo(tf) {
+  var info = { empty: false, name: "", names: [], mixed: false, unreadable: false };
+  if (!tf) { info.empty = true; return info; }
+  var rawStr = "", rawLen = -1;
+  try {
+    var c = tf.contents;
+    if (typeof c === "string") { rawStr = c; rawLen = c.length; }
+    else if (c && typeof c.length === "number") { rawLen = c.length; try { rawStr = String(c); } catch (eS) {} }
+  } catch (eC) {}
+  if (rawLen === 0) { info.empty = true; return info; }
+  var chars = null, n = 0;
+  try { chars = tf.characters; n = chars.length; } catch (eCh) {}
+  if (rawLen < 0 && n === 0 && typeof rawStr === "undefined") { /* 走下方 textRange 兜底 */ }
+  var hadErr = false, seenL = {};
+  if (n > 0) {
+    for (var i = 0; i < n; i++) {
+      if (rawStr && i < rawStr.length) {
+        var ch = rawStr.charAt(i);
+        if (ch === "\r" || ch === "\n") continue;
+      }
+      var fn = "";
+      try { fn = chars[i].characterAttributes.textFont.name; }
+      catch (eFi) { hadErr = true; continue; }
+      if (fn && !seenL[fn]) { seenL[fn] = true; info.names.push(fn); }
+    }
+  }
+  // characters 缺失/为空(或全部被跳过)时的兜底：读 textRange 首字体名(兼容旧 mock 与纯回车框)
+  if (!info.names.length) {
+    var fnR = "";
+    try { fnR = tf.textRange.characterAttributes.textFont.name; } catch (eTR) { fnR = ""; }
+    if (fnR) { info.names.push(fnR); hadErr = false; }
+  }
+  if (!info.names.length) info.unreadable = true;
+  else if (hadErr) info.unreadable = true;
+  info.name = info.names.length ? info.names[0] : "";
+  info.mixed = (info.names.length > 1);
+  return info;
+}
+function pfEachSymbolTextFrame(doc, fnTf) {
+  var sis = null, seenSrcs = [];
+  try { sis = doc.symbolItems; } catch (eSY0) {}
+  if (!sis) return;
+  for (var i = 0; i < sis.length; i++) {
+    var src = null;
+    try { src = pfSymSource(sis[i]); } catch (eSY1) {}
+    if (!src || !src.pageItems) continue;
+    var dupSrc = false;
+    for (var j = 0; j < seenSrcs.length; j++) {
+      if (seenSrcs[j] === src) { dupSrc = true; break; }
+    }
+    if (dupSrc) continue;
+    seenSrcs.push(src);
+    pfWalkSymTextFrames(src, 0, seenSrcs, fnTf);
+  }
+}
+function pfCountSymbolTextFrames(doc) {
+  var n = 0;
+  pfEachSymbolTextFrame(doc, function (tf) {
+    var hasG = true;
+    try {
+      if (tf && typeof tf.contents === "string") hasG = (tf.contents.replace(/[ \t\r\n\f\u00a0\u3000]/g, "").length > 0);
+    } catch (eSG) { hasG = true; }
+    if (hasG) n++;
+  });
+  return n;
+}
+
+// v13.17: 保存 PDF 转曲前的风险检查 —— 与一键转曲同一套判据；
+//   v13.19: 保存时隐藏文字也会一并转曲，所以全部文本框都查(不再跳过 hidden)。
+//   v13.24: 一并下钻符号定义源里的文字；混合字体单独计数，供面板提示人工确认。
+function pfSaveOutlineRisk(doc) {
+  var r = { missing: 0, names: [], hiddenMissing: 0, overflow: 0, failed: 0, mixed: 0 };
+  var canMiss = false;
+  try {
+    pfEnsureFonts();
+    canMiss = (__pfProbeOn || (typeof __pfSysFontsReady !== "undefined" && __pfSysFontsReady));
+  } catch (eSRO0) {}
+  var seen = {};
+  function riskTf(tf) {
+    if (!tf) return;
+    var fiS = pfTfFontInfo(tf);
+    if (fiS.empty) return;
+    if (canMiss) {
+      if (fiS.unreadable) r.mixed++;
+      var rNames = fiS.names || (fiS.name ? [fiS.name] : []);
+      for (var rni = 0; rni < rNames.length; rni++) {
+        var fn = rNames[rni];
+        if (fn && pfIsFontMissing(fn) && !seen[fn]) {
+          seen[fn] = true;
+          r.missing++;
+          if (r.names.length < 6) r.names.push(fn);
+        }
+      }
+    }
+    try {
+      var ovi = pfOversetInfo(tf);
+      if (ovi === null) r.failed++;
+      else if (ovi && ovi.over) r.overflow++;
+    } catch (eSRO4) { r.failed++; }
+  }
+  var tfs = null;
+  try { tfs = doc.textFrames; } catch (eSRO1) {}
+  if (tfs) {
+    for (var i = 0; i < tfs.length; i++) riskTf(tfs[i]);
+  }
+  try { pfEachSymbolTextFrame(doc, riskTf); } catch (eSRO5) {}
+  return r;
+}
+
+// v13.19: 保存 PDF 图片嵌入前的丢失链接检查 —— 全部链接图(含隐藏)，file.exists 明确为 false 才算丢失。
+function pfSaveEmbedRisk(doc) {
+  var r = { missing: 0, names: [] };
+  var pls = null;
+  try { pls = doc.placedItems; } catch (eSER0) {}
+  if (!pls) return r;
+  for (var i = 0; i < pls.length; i++) {
+    var it = pls[i], isMiss = false;
+    try { if (it.file && it.file.exists === false) isMiss = true; } catch (eSER1) {}
+    if (!isMiss) continue;
+    r.missing++;
+    if (r.names.length < 6) {
+      var nm = "";
+      try { nm = String(it.name || ""); } catch (eSER2) {}
+      if (!nm) { try { nm = String(it.file.fsName || ""); } catch (eSER3) {} }
+      if (!nm) nm = "(链接图" + (i + 1) + ")";
+      r.names.push(nm);
+    }
+  }
+  return r;
+}
+
+// v13.34: 文件名统一在宿主侧按磁盘占用计算 —— 「原文件名 + 空格 + 转曲N.pdf」或「未转曲N.pdf」。
+//   勾了文字转曲用「转曲N」，没勾用「未转曲N」；序号从 1 起找目标目录里尚未占用的最小号，
+//   取消弹窗或预览不占号，保存真正落盘后才生成文件、下次自然递增到 2、3……
+function pfSavePdfResolveTarget(doOutline, loc) {
+  var r = { ok: false };
+  if (app.documents.length === 0) { r.error = "当前没有打开的文档，请先打开一个 AI 文件。"; return r; }
+  var doc = app.activeDocument, srcFile = null;
+  try { srcFile = doc.fullName; } catch (eFn) {}
+  if (!srcFile || !srcFile.fsName) { r.error = "当前文档还没保存为 AI 文件，请先保存后再试。"; return r; }
+  var srcPath = String(srcFile.fsName);
+  var slash = Math.max(srcPath.lastIndexOf("/"), srcPath.lastIndexOf("\\"));
+  if (slash < 0) { r.error = "无法确定文件所在文件夹。"; return r; }
+  var parentPath = srcPath.substring(0, slash + 1);
+  var baseName = srcPath.substring(slash + 1);
+  var dot = baseName.lastIndexOf(".");
+  if (dot > 0) baseName = baseName.substring(0, dot);
+  var destPath = parentPath, destLabel = "AI 同目录";
+  if (String(loc || "same") === "desktop") {
+    var desk = null;
+    try { desk = Folder.desktop; } catch (eDesk) {}
+    var deskPath = "";
+    try { if (desk && desk.exists) deskPath = String(desk.fsName || ""); } catch (eDeskF) {}
+    if (!deskPath) { r.error = "找不到桌面文件夹，请在保存 PDF 里改用「AI 同目录」。"; return r; }
+    if (!/[\\\/]$/.test(deskPath)) deskPath += "/";
+    destPath = deskPath;
+    destLabel = "桌面";
+  }
+  var tag = (doOutline === true) ? "转曲" : "未转曲";
+  var prefix = baseName + " " + tag;
+  var n = 9999, outName = prefix + n + ".pdf";
+  for (var k = 1; k <= 9999; k++) {
+    var cand = prefix + k + ".pdf";
+    var ex = false;
+    try { ex = (new File(destPath + cand)).exists === true; } catch (eEx) { ex = false; }
+    if (!ex) { n = k; outName = cand; break; }
+  }
+  r.ok = true;
+  r.baseName = baseName;
+  r.tag = tag;
+  r.n = n;
+  r.name = outName;
+  r.outPath = destPath + outName;
+  r.destPath = destPath;
+  r.parentPath = parentPath;
+  r.srcPath = srcPath;
+  r.loc = (destLabel === "桌面") ? "desktop" : "same";
+  r.locLabel = destLabel;
+  return r;
+}
+
+function pfSavePdfPreviewName(doOutline, loc) {
+  return pfReturn(pfSavePdfResolveTarget(doOutline, loc));
+}
+
+function pfSavePdfCopy(doOutline, doEmbed, preset, overwrite, openAfter, loc, allowOutlineRisk, allowEmbedRisk) {
+  var res = { ok: false };
+  var dup = null, orig = null, tmpFile = null;
+  try {
+    if (app.documents.length === 0) {
+      res.error = "当前没有打开的文档，请先打开一个 AI 文件。";
+      return pfReturn(res);
+    }
+    orig = app.activeDocument;
+    if (orig.saved === false) {
+      res.error = "当前 AI 文件有未保存的修改，请先按 Ctrl+S 保存后再点保存 PDF。";
+      return pfReturn(res);
+    }
+    var tgt = pfSavePdfResolveTarget(doOutline, loc);
+    if (!tgt.ok) {
+      res.error = tgt.error || "无法确定 PDF 保存位置。";
+      return pfReturn(res);
+    }
+    var srcPath = tgt.srcPath;
+    var parentPath = tgt.parentPath;
+    var destPath = tgt.destPath;
+    var destLabel = tgt.locLabel;
+    var outName = tgt.name;
+    var outPath = tgt.outPath;
+    var outFile = new File(outPath);
+
+    // 预设先校验：找不到就不复制文档、不留下半成品。
+    var wantPreset = String(preset || "");
+    if (wantPreset) {
+      var foundPreset = false;
+      try {
+        var plist = app.PDFPresetsList;
+        for (var pi = 0; pi < plist.length; pi++) {
+          if (String(plist[pi]) === wantPreset) { foundPreset = true; break; }
+        }
+      } catch (ePl) {}
+      if (!foundPreset) {
+        res.error = "找不到 PDF 预设「" + wantPreset + "」，请在设置里重新选择。";
+        return pfReturn(res);
+      }
+    }
+
+    // v13.20: 转曲缺字体 / 文本溢出 + 图片丢失链接合并为一次检查，命中任意一项都返回 needSaveGuard，
+    //   由面板弹一个合并的倒计时确认框，把所有待处理项一次列清；确认后带两个 allow 标志再次进入直接保存。
+    var olRisk = { missing: 0, names: [], hiddenMissing: 0, overflow: 0, failed: 0, mixed: 0 };
+    var embRisk = { missing: 0, names: [] };
+    if (doOutline === true && allowOutlineRisk !== true) {
+      olRisk = pfSaveOutlineRisk(orig);
+    }
+    if (doEmbed === true && allowEmbedRisk !== true) {
+      embRisk = pfSaveEmbedRisk(orig);
+    }
+    if (olRisk.missing > 0 || olRisk.mixed > 0 || olRisk.overflow > 0 || olRisk.failed > 0 || embRisk.missing > 0) {
+      res.needSaveGuard = true;
+      res.risks = olRisk;
+      res.embedRisks = embRisk;
+      res.outPath = outPath;
+      res.name = outName;
+      // v13.32: 把同名文件是否已存在一并回传，面板在一次风险确认里把覆盖说清楚
+      res.targetExists = outFile.exists;
+      res.locLabel = destLabel;
+      res.message = "检测到缺字体、混合字体、文本溢出或图片链接丢失，未直接保存。";
+      return pfReturn(res);
+    }
+
+    if (!overwrite && outFile.exists) {
+      res.needConfirm = true;
+      res.exists = true;
+      res.outPath = outPath;
+      res.name = outName;
+      res.message = "同名 PDF 已存在。";
+      return pfReturn(res);
+    }
+
+    // Illustrator 的 Document 没有 duplicate 方法；优先在原文件夹里复制一份临时 AI，
+    //   打开副本去嵌入/转曲/另存，原文档与磁盘上的原 AI 都不动。
+    //   v13.24: 原文件夹只读时依次退到目标位置、系统临时目录，避免「选桌面保存」直接失败。
+    var tmpCandidates = [parentPath];
+    if (destPath && destPath !== parentPath) tmpCandidates.push(destPath);
+    try {
+      var sysTmp = Folder.temp;
+      if (sysTmp && sysTmp.fsName) {
+        var sysTmpPath = String(sysTmp.fsName);
+        if (!/[\\\/]$/.test(sysTmpPath)) sysTmpPath += "/";
+        if (tmpCandidates.join("\n").indexOf(sysTmpPath) < 0) tmpCandidates.push(sysTmpPath);
+      }
+    } catch (eTmpDir) {}
+    var tmpName = "pf_save_tmp_" + (new Date().getTime()) + ".ai";
+    var copied = false;
+    for (var tc = 0; tc < tmpCandidates.length; tc++) {
+      tmpFile = new File(tmpCandidates[tc] + tmpName);
+      try { copied = (new File(srcPath)).copy(tmpFile.fsName); } catch (eCp) { copied = false; }
+      if (copied && tmpFile.exists) break;
+      copied = false;
+      try { if (tmpFile && tmpFile.exists) tmpFile.remove(); } catch (eTmpRm) {}
+      tmpFile = null;
+    }
+    if (!copied || !tmpFile) {
+      throw new Error("无法在原文件夹、目标位置或系统临时目录创建临时副本，请检查文件夹写入权限。");
+    }
+    dup = app.open(tmpFile);
+    if (!dup) throw new Error("打开临时副本失败。");
+    try { app.activeDocument = dup; } catch (eAct) {}
+
+    var beforeLinks = 0, beforeTexts = 0, beforeSymTexts = 0, embedSkipped = 0, embedErr = "";
+    // v13.35: 只数含非空白字符的文本框(contents 读不到的兼容旧模拟器按有字计)——空文本框转不出轮廓也不产生印刷内容
+    function countGlyphFrames(list) {
+      if (!list) return 0;
+      var n = 0;
+      for (var gi = 0; gi < list.length; gi++) {
+        var hasG = true;
+        try {
+          if (list[gi] && typeof list[gi].contents === "string") {
+            hasG = (list[gi].contents.replace(/[ \t\r\n\f\u00a0\u3000]/g, "").length > 0);
+          }
+        } catch (eCG) { hasG = true; }
+        if (hasG) n++;
+      }
+      return n;
+    }
+    try { beforeLinks = dup.placedItems.length; } catch (eBl) {}
+
+    if (doEmbed === true) {
+      try { pfEmbedAll(); } catch (eEmb) { embedErr = String(eEmb && eEmb.message ? eEmb.message : eEmb); }
+      // v13.24: 区分「链接图丢失」与「图片存在但嵌入失败」—— 后者即便用户确认跳过丢失图也不能放行
+      var leftLive = 0, leftMissing = 0;
+      try {
+        var lps = dup.placedItems;
+        for (var li = 0; li < lps.length; li++) {
+          var lit = lps[li], litMissing = false;
+          try { if (lit.file && lit.file.exists === false) litMissing = true; } catch (eLp) {}
+          if (litMissing) leftMissing++; else leftLive++;
+        }
+      } catch (eLl) {}
+      if (leftLive > 0) {
+        throw new Error("嵌入图片未完成：仍有 " + leftLive + " 张链接图存在但未能嵌入" +
+          (embedErr ? "(" + embedErr + ")" : "") + "，已取消保存。");
+      }
+      if (leftMissing > 0) {
+        if (allowEmbedRisk === true) embedSkipped = leftMissing;
+        else throw new Error("嵌入图片未完成：仍有 " + leftMissing + " 张链接图未能嵌入，已取消保存。");
+      }
+    }
+
+    if (doOutline === true) {
+      try { beforeTexts = countGlyphFrames(dup.textFrames); } catch (eBt) {}
+      try { beforeSymTexts = pfCountSymbolTextFrames(dup); } catch (eBs) {}
+      // v13.19: 隐藏文字也要转曲 —— pfOutlineAll(true, true) 会临时显形/解锁，转完自动复原可见性
+      var olOk = true, olFailed = 0, olErr = "";
+      try {
+        var olRaw = pfOutlineAll(true, true);
+        if (olRaw) {
+          var olObj = (typeof olRaw === "string") ? JSON.parse(olRaw) : olRaw;
+          if (olObj) {
+            olOk = (olObj.ok !== false);
+            olFailed = parseInt(olObj.failed, 10) || 0;
+            olErr = olObj.error ? String(olObj.error) : "";
+          }
+        }
+      } catch (eOl) { olOk = false; olErr = "转曲调用异常"; }
+      if (!olOk) {
+        throw new Error("文字转曲中断(" + (olErr || "转曲过程异常") + ")，已取消保存。");
+      }
+      var leftText = 0, leftSymText = 0;
+      try { leftText = countGlyphFrames(dup.textFrames); } catch (eTf) {}
+      // 符号定义源内的非空文字也确认已转曲，空文本框不计入拦截
+      try { leftSymText = pfCountSymbolTextFrames(dup); } catch (eTs) {}
+      if (leftText + leftSymText > 0) {
+        throw new Error("文字转曲未完成，仍有 " + (leftText + leftSymText) + " 个文本框未转曲" +
+          (olFailed > 0 ? "(转曲失败 " + olFailed + " 个)" : "") + "，已取消保存。");
+      }
+    }
+
+    var opt = new PDFSaveOptions();
+    if (wantPreset) opt.pDFPreset = wantPreset;
+    // 与「存储 Adobe PDF」当前默认一致：保留 Illustrator 编辑功能、嵌入页面缩略图、
+    //   不优化快速 Web 查看；不通过 viewAfterSaving 打开(那是系统默认阅读器)，
+    //   勾选「用AI打开」时在保存并清理完成后由下方 app.open 用 Illustrator 打开。
+    try { opt.preserveEditability = true; } catch (ePe) {}
+    try { opt.generateThumbnails = true; } catch (eGt) {}
+    try { opt.optimization = false; } catch (eOp) {}
+    try { opt.viewAfterSaving = false; } catch (eVs) {}
+    dup.saveAs(outFile, opt);
+
+    var checkFile = new File(outPath);
+    if (!checkFile.exists) throw new Error("保存后没有找到目标文件，请检查文件夹权限。");
+
+    var afterLinks = 0, afterTexts = 0, afterSymTexts = 0;
+    try { afterLinks = dup.placedItems.length; } catch (eAl) {}
+    try { afterTexts = countGlyphFrames(dup.textFrames); } catch (eAt) {}
+    try { afterSymTexts = pfCountSymbolTextFrames(dup); } catch (eAs) {}
+    var parts = [];
+    if (doOutline === true) {
+      var outlined = (beforeTexts + beforeSymTexts) - (afterTexts + afterSymTexts);
+      if (outlined < 0) outlined = 0;
+      parts.push(outlined > 0 ? "已转曲 " + outlined + " 个文本框" : "无文字需转曲");
+    }
+    if (doEmbed === true) {
+      var embedded = beforeLinks - afterLinks;
+      if (embedded < 0) embedded = 0;
+      if (embedSkipped > 0) {
+        parts.push("已嵌入 " + embedded + " 张，另有 " + embedSkipped + " 张链接图丢失未嵌入");
+      } else {
+        parts.push(embedded > 0 ? "已嵌入 " + embedded + " 张链接图" : "无链接图需嵌入");
+      }
+    }
+    res.ok = true;
+    res.outPath = outPath;
+    res.name = outName;
+    res.loc = (destLabel === "桌面") ? "desktop" : "same";
+    res.outlined = (doOutline === true);
+    res.embedded = (doEmbed === true);
+    res.embedSkipped = embedSkipped;
+    var destPhrase = (destLabel === "桌面") ? "桌面" : " AI 同目录";
+    res.message = "已保存到" + destPhrase + "：" + outName +
+      (parts.length > 0 ? "(" + parts.join("，") + ")" : "") + "。";
+  } catch (err) {
+    res.ok = false;
+    res.error = "保存 PDF 失败：" + String(err && err.message ? err.message : err);
+  }
+  // 关副本、删临时文件、恢复原文档激活(正常与失败两条路都走这里，不引入 finally)
+  if (dup) { try { dup.close(SaveOptions.DONOTSAVECHANGES); } catch (eCl) {} }
+  if (tmpFile) { try { if (tmpFile.exists) tmpFile.remove(); } catch (eDel) {} }
+  if (orig) { try { app.activeDocument = orig; } catch (eRe) {} }
+  // v13.12: 「用AI打开」—— 保存成功后用 Illustrator 打开生成的 PDF(不是系统默认阅读器)
+  if (res.ok && openAfter === true) {
+    var uiPrev = null;
+    try { uiPrev = app.userInteractionLevel; } catch (eUiGet) {}
+    try { app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS; } catch (eUiSet) {}
+    try {
+      var openedPdf = app.open(new File(outPath));
+      if (openedPdf) res.message = res.message.replace(/。$/, "") + "，已在 Illustrator 中打开。";
+      else res.message = res.message.replace(/。$/, "") + "，但用 Illustrator 打开失败，请手动打开。";
+    } catch (eOpen) {
+      res.message = res.message.replace(/。$/, "") + "，但用 Illustrator 打开失败，请手动打开。";
+    }
+    if (uiPrev !== null && uiPrev !== undefined) {
+      try { app.userInteractionLevel = uiPrev; } catch (eUiBack) {}
     }
   }
   return pfReturn(res);
