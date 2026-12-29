@@ -51,7 +51,7 @@ function pfStringify(value) {
 }
 
 // JSX 构建号：随每次改动递增,并随每个返回值下发。
-var PF_BUILD = "13.35";
+var PF_BUILD = "13.37";
 
 // v10.46: 颜色收集的**轮内**复用缓存。
 var __pfUsedCache = null;
@@ -3187,9 +3187,12 @@ function pfClearOverprint(unlockAll) {
 // 一键转曲：只转曲"可见且未锁定"的文字
 // showAll/unlockAll 控制转曲前是否先解除隐藏/锁定;
 function pfOutlineAll(showAll, unlockAll) {
+  // v13.36: 第 3 个实参传 true 时直接返回结果对象（保存 PDF 内部复核用）。
+  //   ExtendScript 引擎没有内置 JSON 对象，调用方没法把返回的序列化字符串再解析回对象。
+  var asObj = (arguments.length > 2 && arguments[2] === true);
   var res = { ok: false };
   try {
-    if (app.documents.length === 0) { res.error = "当前没有打开的文档，请先打开一个 AI 文件。"; return pfReturn(res); }
+    if (app.documents.length === 0) { res.error = "当前没有打开的文档，请先打开一个 AI 文件。"; return asObj ? res : pfReturn(res); }
     var doc = app.activeDocument;
     var sAll = (showAll === true);
     var uAll = (unlockAll === true);
@@ -3329,7 +3332,7 @@ function pfOutlineAll(showAll, unlockAll) {
     res.ok = false;
     res.error = "转曲失败：" + String(err);
   }
-  return pfReturn(res);
+  return asObj ? res : pfReturn(res);
 }
 
 // v8.0: 统计"文档全部链接图 + 其中隐藏的" —— 供确认框如实说明嵌入范围。
@@ -6559,7 +6562,8 @@ function pfSnapBuild(opacityPct) {
 //   流程：把磁盘上的原 AI 复制为同目录临时副本 → 打开副本 → 按需嵌入链接图
 //         → 按需转曲可见文字 → 套用 PDF 预设另存 → 关闭副本并删掉临时文件。
 //   原 AI 文档全程不动；有未保存修改时先要求保存，避免 PDF 与当前画面对不上。
-//   overwrite=false 且目标已存在时返回 needConfirm:true, 由面板确认后再带 true 重试。
+//   v13.34 起目标文件名始终按磁盘占用自动取最小可用序号(转曲1、转曲2…)，不存在同名覆盖确认。
+//   v13.37: 保存全程静默(userInteractionLevel=DONTDISPLAYALERTS)，结束/异常都会恢复原交互级别。
 var PF_PDF_PRESET_DEF = "PDF1.4 平均300  灰度单色无";
 
 function pfPdfPresets() {
@@ -6837,7 +6841,7 @@ function pfSavePdfCopy(doOutline, doEmbed, preset, overwrite, openAfter, loc, al
         }
       } catch (ePl) {}
       if (!foundPreset) {
-        res.error = "找不到 PDF 预设「" + wantPreset + "」，请在设置里重新选择。";
+        res.error = "找不到 PDF 预设「" + wantPreset + "」，请在保存弹窗里重新选择 PDF 预设。";
         return pfReturn(res);
       }
     }
@@ -6858,21 +6862,20 @@ function pfSavePdfCopy(doOutline, doEmbed, preset, overwrite, openAfter, loc, al
       res.embedRisks = embRisk;
       res.outPath = outPath;
       res.name = outName;
-      // v13.32: 把同名文件是否已存在一并回传，面板在一次风险确认里把覆盖说清楚
-      res.targetExists = outFile.exists;
       res.locLabel = destLabel;
       res.message = "检测到缺字体、混合字体、文本溢出或图片链接丢失，未直接保存。";
       return pfReturn(res);
     }
+    // v13.37: 目标文件名始终按磁盘占用取当前最小可用序号(转曲1、转曲2…)，不会撞上已有 PDF，
+    //   「同名覆盖」确认及相关 needConfirm / targetExists 逻辑已删除；overwrite 参数仅为兼容旧调用保留，不再生效。
 
-    if (!overwrite && outFile.exists) {
-      res.needConfirm = true;
-      res.exists = true;
-      res.outPath = outPath;
-      res.name = outName;
-      res.message = "同名 PDF 已存在。";
-      return pfReturn(res);
-    }
+    // v13.37: 保存主流程全程静默 —— 复制副本、打开副本、嵌图、转曲、另存 PDF 期间不弹 Illustrator 自带对话框/警告
+    var uiPrevMain = null, uiQuietMain = false;
+    try { uiPrevMain = app.userInteractionLevel; } catch (eUiM0) {}
+    try {
+      app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS;
+      uiQuietMain = true;
+    } catch (eUiM1) {}
 
     // Illustrator 的 Document 没有 duplicate 方法；优先在原文件夹里复制一份临时 AI，
     //   打开副本去嵌入/转曲/另存，原文档与磁盘上的原 AI 都不动。
@@ -6950,14 +6953,12 @@ function pfSavePdfCopy(doOutline, doEmbed, preset, overwrite, openAfter, loc, al
       // v13.19: 隐藏文字也要转曲 —— pfOutlineAll(true, true) 会临时显形/解锁，转完自动复原可见性
       var olOk = true, olFailed = 0, olErr = "";
       try {
-        var olRaw = pfOutlineAll(true, true);
-        if (olRaw) {
-          var olObj = (typeof olRaw === "string") ? JSON.parse(olRaw) : olRaw;
-          if (olObj) {
-            olOk = (olObj.ok !== false);
-            olFailed = parseInt(olObj.failed, 10) || 0;
-            olErr = olObj.error ? String(olObj.error) : "";
-          }
+        // v13.36: 第 3 参 true 直接拿结果对象 —— ExtendScript 无内置 JSON，原 JSON.parse 写法必抛异常被误报「转曲调用异常」
+        var olObj = pfOutlineAll(true, true, true);
+        if (olObj) {
+          olOk = (olObj.ok !== false);
+          olFailed = parseInt(olObj.failed, 10) || 0;
+          olErr = olObj.error ? String(olObj.error) : "";
         }
       } catch (eOl) { olOk = false; olErr = "转曲调用异常"; }
       if (!olOk) {
@@ -7024,6 +7025,13 @@ function pfSavePdfCopy(doOutline, doEmbed, preset, overwrite, openAfter, loc, al
   if (dup) { try { dup.close(SaveOptions.DONOTSAVECHANGES); } catch (eCl) {} }
   if (tmpFile) { try { if (tmpFile.exists) tmpFile.remove(); } catch (eDel) {} }
   if (orig) { try { app.activeDocument = orig; } catch (eRe) {} }
+  // v13.37: 恢复保存前 Illustrator 的交互级别(处理失败也会走到这里)
+  if (uiQuietMain) {
+    if (uiPrevMain !== null && uiPrevMain !== undefined) {
+      try { app.userInteractionLevel = uiPrevMain; } catch (eUiM2) {}
+    }
+    uiQuietMain = false;
+  }
   // v13.12: 「用AI打开」—— 保存成功后用 Illustrator 打开生成的 PDF(不是系统默认阅读器)
   if (res.ok && openAfter === true) {
     var uiPrev = null;
@@ -7031,10 +7039,10 @@ function pfSavePdfCopy(doOutline, doEmbed, preset, overwrite, openAfter, loc, al
     try { app.userInteractionLevel = UserInteractionLevel.DONTDISPLAYALERTS; } catch (eUiSet) {}
     try {
       var openedPdf = app.open(new File(outPath));
-      if (openedPdf) res.message = res.message.replace(/。$/, "") + "，已在 Illustrator 中打开。";
-      else res.message = res.message.replace(/。$/, "") + "，但用 Illustrator 打开失败，请手动打开。";
+      if (openedPdf) res.message = res.message.replace(/。$/, "") + "，已在 Illustrator 中打开生成的 PDF。";
+      else res.message = res.message.replace(/。$/, "") + "，但用 Illustrator 打开失败，请到保存位置手动打开该 PDF。";
     } catch (eOpen) {
-      res.message = res.message.replace(/。$/, "") + "，但用 Illustrator 打开失败，请手动打开。";
+      res.message = res.message.replace(/。$/, "") + "，但用 Illustrator 打开失败，请到保存位置手动打开该 PDF。";
     }
     if (uiPrev !== null && uiPrev !== undefined) {
       try { app.userInteractionLevel = uiPrev; } catch (eUiBack) {}

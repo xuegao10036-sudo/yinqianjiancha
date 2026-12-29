@@ -2,11 +2,11 @@
 (function () {
   "use strict";
 
-  var JS_BUILD = "20261228-33";
+  var JS_BUILD = "20261229-35";
   // 必须与 jsx/preflight.jsx 里的 PF_BUILD 保持一致。
   // JSX 每次返回都会带上它的构建号,前端据此判断 ExtendScript 引擎里
   // 加载的是不是当前版本 —— 不一致就强制 $.evalFile 重载(见 execJsx)。
-  var JSX_BUILD = "13.35";
+  var JSX_BUILD = "13.37";
   // v10.2 收尾: 「耗时较长」提示阈值 —— 原先 20000 在 run() 与 execAction() 各写一遍,
   //   连提示语里的「20 秒」也是手写 ⇒ 改口径要动 3 处、漏一处就文案与行为不一致。收成一处。
   var BUSY_TIMEOUT_MS = 20000;
@@ -26,7 +26,7 @@
     diffEdge: "pf_diffEdge", diffSen: "pf_diffSen",
     expand: "pf_expandCards", ovpMode: "pf_ovpMode",
     saveOutline: "pf_saveOutline", saveEmbed: "pf_saveEmbed", saveOpen: "pf_saveOpen",
-    saveConfirm: "pf_saveConfirm", savePreset: "pf_savePreset",
+    savePreset: "pf_savePreset",
     saveLoc: "pf_saveLoc", saveOpenMig: "pf_saveOpenMig", aiGuard: "pf_aiGuard",
     guardFont: "pf_guardFont", guardOverset: "pf_guardOverset"
   };
@@ -469,7 +469,7 @@
   // ---------- v13.03: 保存 PDF 设置(v13.11 起整块放在点顶栏保存键弹出的「保存 PDF」弹窗里) ----------
   //   PDF 预设默认与「存储 Adobe PDF」当前那张自定义预设逐字一致(注意 300 后是两个空格)。
   var PDF_PRESET_DEF = "PDF1.4 平均300  灰度单色无";
-  var SAVE_OUTLINE = true, SAVE_EMBED = true, SAVE_OPEN = true, SAVE_CONFIRM = true;
+  var SAVE_OUTLINE = true, SAVE_EMBED = true, SAVE_OPEN = true;
   var SAVE_PRESET = PDF_PRESET_DEF;
   var SAVE_LOC = "same";
   var SAVE_DRAFT = null;
@@ -491,8 +491,6 @@
       var svP = localStorage.getItem(PF_KEYS.saveOpen);
       if (svP !== null) SAVE_OPEN = (svP === "1");
     }
-    var svC = localStorage.getItem(PF_KEYS.saveConfirm);
-    if (svC !== null) SAVE_CONFIRM = (svC === "1");
     var svR = localStorage.getItem(PF_KEYS.savePreset);
     if (svR !== null) SAVE_PRESET = svR;
     var svL = localStorage.getItem(PF_KEYS.saveLoc);
@@ -522,14 +520,13 @@
       localStorage.setItem(PF_KEYS.saveOutline, SAVE_OUTLINE ? "1" : "0");
       localStorage.setItem(PF_KEYS.saveEmbed, SAVE_EMBED ? "1" : "0");
       localStorage.setItem(PF_KEYS.saveOpen, SAVE_OPEN ? "1" : "0");
-      localStorage.setItem(PF_KEYS.saveConfirm, SAVE_CONFIRM ? "1" : "0");
       localStorage.setItem(PF_KEYS.savePreset, SAVE_PRESET);
       localStorage.setItem(PF_KEYS.saveLoc, SAVE_LOC);
     } catch (eSVS) {}
   }
   function saveDraftOpen() {
     SAVE_DRAFT = { outline: SAVE_OUTLINE, embed: SAVE_EMBED, open: SAVE_OPEN,
-                   confirm: SAVE_CONFIRM, preset: SAVE_PRESET, loc: SAVE_LOC };
+                   preset: SAVE_PRESET, loc: SAVE_LOC };
   }
   var SAVE_BASE_NAME = "原文件名", savePrevSeq = 0;
   function saveBaseFromDocName(nm) {
@@ -565,7 +562,6 @@
       SAVE_OUTLINE = !!SAVE_DRAFT.outline;
       SAVE_EMBED = !!SAVE_DRAFT.embed;
       SAVE_OPEN = !!SAVE_DRAFT.open;
-      SAVE_CONFIRM = !!SAVE_DRAFT.confirm;
       SAVE_PRESET = String(SAVE_DRAFT.preset || "");
       SAVE_LOC = (SAVE_DRAFT.loc === "desktop") ? "desktop" : "same";
     }
@@ -613,12 +609,12 @@
     var box = $("setSave");
     if (!box) return;
     var d = SAVE_DRAFT || { outline: SAVE_OUTLINE, embed: SAVE_EMBED, open: SAVE_OPEN,
-                            confirm: SAVE_CONFIRM, preset: SAVE_PRESET, loc: SAVE_LOC };
+                            preset: SAVE_PRESET, loc: SAVE_LOC };
+    // v13.37: 保存流程始终自动编号不覆盖同名文件，「覆盖同名 PDF 前确认」选项已删除；同时润色各项悬停说明
     var rows = [
-      ["sv_outline", "outline", "文字转曲", "勾选后先在副本中转曲全部文字(含隐藏文字，先解锁锁定对象)，原 AI 文件不受影响"],
-      ["sv_embed", "embed", "图片嵌入", "勾选后先把全部链接图嵌入副本，再保存 PDF"],
-      ["sv_open", "open", "用AI打开", "保存完成后用 Illustrator 打开生成的 PDF，不走系统默认阅读器"],
-      ["sv_confirm", "confirm", "覆盖同名 PDF 前确认", "目标 PDF 已存在时先弹窗确认；不勾选则直接覆盖"]
+      ["sv_outline", "outline", "文字转曲", "勾选后先在临时副本中转曲全部文字(含隐藏文字，转曲前会临时解锁锁定对象)，原 AI 文件不受影响"],
+      ["sv_embed", "embed", "图片嵌入", "勾选后先把全部链接图嵌入临时副本，再保存 PDF；缺失链接的图片会跳过并在保存前提醒"],
+      ["sv_open", "open", "保存后用 AI 打开", "保存完成后用 Illustrator 打开刚生成的 PDF，不调用系统默认阅读器"]
     ];
     var h = '<div class="set-sv-list">', i;
     for (i = 0; i < rows.length; i++) {
@@ -674,6 +670,13 @@
     var sel = $("sv_preset");
     if (!sel || !PDF_PRESETS) return;
     var curVal = SAVE_DRAFT ? String(SAVE_DRAFT.preset || "") : String(SAVE_PRESET || "");
+    // v13.37: 预设列表里已没有当前预设(换了机器或预设被删)时，自动退回「Illustrator 默认设置」，
+    //   不再等点保存才报找不到；草稿与已存设置里的失效预设一并清掉。
+    if (curVal && PDF_PRESETS.indexOf(curVal) < 0) {
+      curVal = "";
+      if (SAVE_DRAFT) SAVE_DRAFT.preset = "";
+      else { SAVE_PRESET = ""; savePrefsSave(); }
+    }
     var opts = savePresetOptions(curVal), h = "";
     for (var i = 0; i < opts.length; i++) {
       h += '<option value="' + esc(opts[i].v) + '"' + (opts[i].v === curVal ? " selected" : "") +
@@ -3026,6 +3029,8 @@
 
   // v13.34: 顶栏保存 PDF —— 副本另存自动命名「原文件名 转曲N.pdf」(勾转曲) 或「未转曲N.pdf」(不勾)，原文件不动。
   //   先探一次文档指纹防切文档误存; 序号按目标目录磁盘已有文件自动顺延。
+  // v13.37: 保存永远自动编号不覆盖已有 PDF，「覆盖同名 PDF 前确认」选项与同名覆盖确认分支已删除；
+  //   overwrite 形参仅为兼容旧调用保留，不再使用。
   var saveProbing = false, saveProbeTimer = null, saveProbeSeq = 0;
   function runSavePdf(overwrite, noOutline, allowOutlineRisk, allowEmbedRisk) {
     if (actionBusy) { showNotice("当前有操作正在执行，请稍候再试。"); return; }
@@ -3077,12 +3082,9 @@
           if (eRisk) rParts.push(eRisk);
         }
         // v13.32: 保存流程弹出的确认框统一「保存前确认 / 仍要保存 / 确定仍要保存？」；
-        //   同名覆盖并入本弹窗说明并在确认后直接 overwrite=true，不再连弹「确认覆盖」；
         //   风险项组内单换行收紧，动作块与最后问句各自空一行成组。
+        // v13.37: 保存始终自动编号不覆盖同名 PDF，不再出现「同名 PDF 已存在」步骤。
         var sSteps = [];
-        if (data.targetExists) {
-          sSteps.push("同名 PDF 已存在(" + (data.name || "目标文件") + ")，覆盖原文件。");
-        }
         if (eMiss) sSteps.push("丢失链接的图片跳过嵌入，照常保存。");
         if (gFont || gOver) sSteps.push("全部文字(含隐藏文字)直接转曲，不替换缺失字体。");
         var sTail = "继续保存时：\n" + numSteps(sSteps) + "\n不改动原 AI 文件。\n\n确定仍要保存？";
@@ -3091,20 +3093,6 @@
         customTimedConfirm(pMsg, function () {
           runSavePdf(true, false, true, true);
         }, "保存前确认", GUARD_SEC, "仍要保存", true);
-        return;
-      }
-      if (data && data.needConfirm) {
-        actEnd(svTimer);
-        restoreSaveUi();
-        if (SAVE_CONFIRM) {
-          var fn = data.name || "同名 PDF";
-          var locTxt = (SAVE_LOC === "desktop") ? "桌面" : "AI 同目录";
-          customConfirm("同名 PDF 已存在: " + fn + "\n保存位置: " + locTxt +
-            "\n\n覆盖后原 PDF 无法恢复，确定覆盖？",
-            function () { runSavePdf(true, noOutline, allowOutlineRisk, allowEmbedRisk); }, "确认覆盖", "覆盖");
-        } else {
-          runSavePdf(true, noOutline, allowOutlineRisk, allowEmbedRisk);
-        }
         return;
       }
       actEnd(svTimer);
@@ -3128,12 +3116,12 @@
       if (mySeq !== saveProbeSeq) return;
       saveProbing = false;
       if (saveProbeTimer) { clearTimeout(saveProbeTimer); saveProbeTimer = null; }
-      if (!d || !d.ok || !d.key) { runSavePdf(!SAVE_CONFIRM); return; }
+      if (!d || !d.ok || !d.key) { runSavePdf(false); return; }
       if (lastDocKey && d.key !== lastDocKey) {
-        showError("检测到文档已切换，为免误存，操作已取消。请重新点击。");
+        showError("检测到文档已切换，为免误存已取消保存。请切回原文档，或先点「开始检查」再保存。");
         return;
       }
-      runSavePdf(!SAVE_CONFIRM);
+      runSavePdf(false);
     });
   }
 
@@ -3292,8 +3280,8 @@
       var x = String(t == null ? "" : t)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       // v13.15: 缺字体 / 文本溢出标签用亮黄加粗突出；v13.16: 非 PDF 原稿提示同样标黄；v13.19: 图片链接丢失
-      // v13.26: 同名文件 / 覆盖 / 不动原稿等关键限定同样用亮黄加粗
-      x = x.replace(/不是 PDF 文件|混合字体|缺字体未查全|文本溢出未查全|缺字体|文本溢出|图片链接丢失|同名 PDF 已存在|覆盖原文件|不改动原 AI 文件|原稿不动|隐藏图层及其中的对象一律保留/g,
+      // v13.26: 不动原稿等关键限定同样用亮黄加粗；v13.37: 清理已删除的「同名覆盖」高亮词
+      x = x.replace(/不是 PDF 文件|混合字体|缺字体未查全|文本溢出未查全|缺字体|文本溢出|图片链接丢失|不改动原 AI 文件|原稿不动|隐藏图层及其中的对象一律保留/g,
                     '<span class="hl-key">$&</span>');
       x = x.replace(/(\d+(?:\.\d+)?(?:\s*[~-]\s*\d+(?:\.\d+)?)?)(\s*)(个|处|张|项|%|mm|pt|ppi)/g,
                     '<span class="hl">$1$2$3</span>');
@@ -3536,7 +3524,8 @@
         }
         md += "，转曲可能错字、丢字且无法恢复。";
         // v13.29: 风险项改回单行自然换行，不再强制「标签: 数量」和说明拆成两行
-        lines.push(mn + md);
+        // v13.37: 数量与说明之间补逗号，避免「1 个缺失字体」连读
+        lines.push(mn + "，" + md);
       } else if (r.hiddenMissing > 0) {
         lines.push("缺字体: 隐藏文字中 " + r.hiddenMissing + " 个文本框用了缺失字体，转曲可能错字、丢字且无法恢复。");
       }
@@ -3546,7 +3535,7 @@
     }
     if (guardOverset) {
       if (r.overflow > 0) {
-        lines.push("文本溢出: " + r.overflow + " 个文本框溢出，转曲后超出部分会被裁切或丢失且无法恢复。");
+        lines.push("文本溢出: " + r.overflow + " 个文本框，转曲后超出部分会被裁切或丢失且无法恢复。");
       }
       if (r.failed > 0) {
         lines.push("文本溢出未查全: " + r.failed + " 个文本框无法确认是否溢出。");
